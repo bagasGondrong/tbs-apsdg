@@ -11,7 +11,7 @@ Setiap anggota tim memiliki wilayah kerja repositori dan tanggung jawab spesifik
 
 | Anggota Tim | Peran | Wilayah Kerja (*Directory Scope*) | Tanggung Jawab Utama |
 |---|---|---|---|
-| **Alwi** | RTL Design Lead | `src/` | Desain RTL SystemVerilog synthesizable (`present80_cipher.sv`, `uart_rx.sv`, `uart_tx.sv`, `secure_uart_top.sv`). |
+| **Alwi** | RTL & Architecture Lead | `src/` | Desain RTL SystemVerilog synthesizable dan portable, bebas latch dan tanpa primitif vendor (`present80_engine.sv`, `uart_rx.sv`, `uart_tx.sv`, `secure_uart_top.sv`). Mengunci spesifikasi I/O top-level dan format paket 17 byte, serta menyusun block diagram, state diagram FSM, dan tabel antarmuka modul (W12). |
 | **Aldi** | Verification & FPGA Integration Lead | `tb/`, `fpga/`, `README.md`, `.gitignore` | Python Golden Model, vektor uji, SystemVerilog self-checking testbench, skrip otomasi simulasi, serta implementasi FPGA (W12). |
 | **Bagas** | ASIC Implementation Lead | `librelane/`, `docs/` | Alur sintesis ASIC dan *physical design* menggunakan LibreLane / OpenLane, serta dokumentasi integrasi laporan akhir. |
 
