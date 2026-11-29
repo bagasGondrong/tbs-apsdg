@@ -1,0 +1,19 @@
+[*]
+[*] GTKWave Analyzer v3.3.100 (w)1999-2019 BSI
+[*]
+[dumpfile] "tb/wave.vcd"
+[savefile] "tb/view.gtkw"
+[timestart] 0
+[size] 1920 1080
+[pos] -1 -1
+*-admin
+tb_secure_uart.clk
+tb_secure_uart.rst_n
+@28
+tb_secure_uart.rx
+tb_secure_uart.tx
+tb_secure_uart.status_ack
+tb_secure_uart.status_err_auth
+tb_secure_uart.status_err_replay
+[pattern_trace] 1
+[pattern_trace] 0
