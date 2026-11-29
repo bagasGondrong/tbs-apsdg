@@ -1,0 +1,39 @@
+# Simulation and EDA artifacts
+*.vcd
+*.fst
+*.vvp
+*.out
+obj_dir/
+*.log
+*.syn
+*.rpt
+*.jou
+*.wdb
+*.pb
+
+# Python caches
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+
+# FPGA / Vivado / Quartus build outputs
+*.bit
+*.bin
+*.fs
+*.sopcinfo
+*.qsf
+*.qpf
+*.sof
+*.pof
+*.summary
+incremental_db/
+db/
+
+# Editor and OS temporary files
+.vscode/
+.idea/
+*.swp
+*~
+Thumbs.db
+.DS_Store
