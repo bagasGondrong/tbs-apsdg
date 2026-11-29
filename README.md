@@ -30,14 +30,17 @@ flowchart LR
     CTRL -->|"tx_start, tx_byte[7:0]"| TX["UART TX (uart_tx_o)"]
     CTRL --> STATUS["Status Pins\n(led_ack, led_err_auth, led_err_replay, led_err_hdr, busy_o)"]
 ```
+
 Security Controller dirancang sebagai FSM berbasis enum dengan 7 state, dengan pemisahan datapath (CTR, CBC-MAC) dan control path:
-- S_RX: menerima 17 byte frame dari UART RX
-- S_DECODE: memeriksa header dan memuat payload
-- S_KS: memanggil engine untuk keystream CTR
-- S_MAC1: blok pertama CBC-MAC
-- S_MAC2: blok kedua CBC-MAC
-- S_CHECK: menyusun balasan (enkripsi) atau memverifikasi tag dan nonce (dekripsi)
-- S_TX: mengirim balasan lewat UART TX
+
+- `S_RX`: menerima 17 byte frame dari UART RX
+- `S_DECODE`: memeriksa header dan memuat payload
+- `S_KS`: memanggil engine untuk keystream CTR
+- `S_MAC1`: blok pertama CBC-MAC
+- `S_MAC2`: blok kedua CBC-MAC
+- `S_CHECK`: menyusun balasan (enkripsi) atau memverifikasi tag dan nonce (dekripsi)
+- `S_TX`: mengirim balasan 17 byte lewat UART TX
+
 Seluruh logika sekuensial memakai `always_ff` dan kombinasional memakai `always_comb`, tanpa latch dan tanpa primitif vendor.
 
 ### Karakteristik Kriptografi PRESENT-80 (ISO/IEC 29192-2):
@@ -47,9 +50,8 @@ Seluruh logika sekuensial memakai `always_ff` dan kombinasional memakai `always_
 - **Lapisan Substitusi (sBoxLayer):** 16 S-Box 4-bit paralel:
   `S = [0xC, 0x5, 0x6, 0xB, 0x9, 0x0, 0xA, 0xD, 0x3, 0xE, 0xF, 0x8, 0x4, 0x7, 0x1, 0x2]`
 - **Lapisan Permutasi (pLayer):** $P(i) = (i // 4) + 16 \times (i \pmod 4)$.
-
 - **Implementasi Engine (`present80_engine`):** Iteratif, satu ronde per clock, dengan FSM internal 3 state (`E_IDLE`, `E_ROUND`, `E_FINAL`). Latensi dari `start` sampai `done` adalah 33 clock (31 ronde plus XOR kunci akhir). `start` diabaikan saat `busy`, dan `block_out` tetap valid setelah pulsa `done`.
-  
+
 ---
 
 ## 3. Spesifikasi Protokol Komunikasi UART
@@ -120,7 +122,8 @@ tubes-apsisdig/
 │   └── .gitkeep
 └── tb/                      # [Aldi] Verification Environment (Verification Lead)
     ├── golden_model.py      # Golden Model Python & generator test vector
-    ├── test_vectors.hex     # File vektor uji 4 skenario untuk $readmemh
+    ├── gen_vectors.py       # Generator test vector sesuai format RTL (frame 17 byte)
+    ├── test_vectors.hex     # Vektor uji 4 skenario (34 byte/skenario) untuk $readmemh
     ├── tb_secure_uart.sv    # Self-checking SystemVerilog testbench
     ├── run_sim.ps1          # Skrip otomatisasi linting & simulasi (PowerShell Windows)
     ├── run_sim.sh           # Skrip otomatisasi linting & simulasi (Bash Linux/macOS)
@@ -131,37 +134,49 @@ tubes-apsisdig/
 
 ## 6. Skenario Uji Verifikasi
 
-Sistem verifikasi mencakup 4 skenario uji wajib yang dimodelkan pada `tb/golden_model.py` dan `tb/test_vectors.hex`:
+Sistem verifikasi mencakup 4 skenario uji wajib yang dimodelkan pada `tb/gen_vectors.py` (dan `tb/golden_model.py`) serta disimpan di `tb/test_vectors.hex`. Tiap skenario berisi 17 byte masukan dan 17 byte keluaran yang diharapkan:
 
-1. **Skenario 1 - Normal Encrypt + Generate MAC (Valid $\rightarrow$ ACK `0x00`):**
+1. **Skenario 1 - Normal Encrypt + Generate MAC (Valid $\rightarrow$ respons `0xA2`):**
    - Perintah `0xA1`, Nonce = 1, Plaintext = `0x0123456789ABCDEF`.
-   - Menghasilkan Ciphertext CTR dan tag CBC-MAC yang valid. Status keluar `ACK (0x00)`.
-2. **Skenario 2 - Normal Decrypt + Verify MAC (Valid $\rightarrow$ ACK `0x00`):**
+   - Menghasilkan Ciphertext CTR dan tag CBC-MAC yang valid. Balasan berheader `0xA2`, tidak ada LED status yang menyala.
+2. **Skenario 2 - Normal Decrypt + Verify MAC (Valid $\rightarrow$ ACK `0xC1`):**
    - Perintah `0xA2`, Nonce = 2, Ciphertext dan tag CBC-MAC valid.
-   - Hardware memverifikasi tag CBC-MAC, mendekripsi data menjadi Plaintext semula, dan mengeluarkan status `ACK (0x00)`.
+   - Hardware memverifikasi tag CBC-MAC, mendekripsi data menjadi Plaintext semula, dan mengeluarkan status `ACK (0xC1)`. `led_ack` menyala.
 3. **Skenario 3 - Tampering Attack (1 Bit Ciphertext Diubah $\rightarrow$ ERR_AUTH `0xE1`):**
    - Perintah `0xA2`, Nonce = 3, bit LSB ciphertext dimanipulasi.
-   - Verifikasi CBC-MAC mendeteksi ketidaksesuaian tag. Status keluar `ERR_AUTH (0xE1)`, data dan tag di-nol-kan.
+   - Verifikasi CBC-MAC mendeteksi ketidaksesuaian tag. Status keluar `ERR_AUTH (0xE1)`, 16 byte sisanya bernilai nol.
 4. **Skenario 4 - Replay Attack (Pengiriman Ulang Nonce Lama $\rightarrow$ ERR_REPLAY `0xE2`):**
-   - Paket lama dengan Nonce = 1 dikirim ulang saat counter sistem sudah bernilai 2.
-   - Proteksi Replay mendeteksi $Nonce \le last\_nonce$. Status keluar `ERR_REPLAY (0xE2)`.
+   - Paket valid dengan Nonce = 1 dikirim ulang saat nonce terakhir yang diterima sudah bernilai 2 (tag tetap valid, karena RTL memeriksa tag sebelum nonce).
+   - Proteksi Replay mendeteksi $Nonce \le last\_nonce$. Status keluar `ERR_REPLAY (0xE2)`, 16 byte sisanya bernilai nol.
 
 ---
 
 ## 7. Panduan Menjalankan Verifikasi
 
-### 1. Menjalankan Python Golden Model & Memperbarui Vektor Uji
-```bash
-python tb/golden_model.py
-```
-Perintah ini akan memvalidasi algoritma terhadap vektor uji resmi ISO/IEC 29192-2 Appendix I dan memperbarui berkas `tb/test_vectors.hex`.
+Semua perintah dijalankan dari **root repositori** (path `tb/test_vectors.hex` dan `tb/wave.vcd` bersifat relatif terhadap root).
 
-### 2. Menjalankan Otomasi Simulasi di Windows (PowerShell)
+### 1. Membuat Vektor Uji
+```bash
+python tb/gen_vectors.py
+```
+Perintah ini memvalidasi PRESENT-80 terhadap vektor uji resmi ISO/IEC 29192-2 lalu menulis ulang `tb/test_vectors.hex` sesuai format RTL (frame keluaran 17 byte, ACK `0xC1`).
+
+> Catatan: `tb/golden_model.py` masih memakai format lama (frame keluaran 13 byte, ACK `0x00`) dan akan menimpa `test_vectors.hex` dengan format tersebut. Sampai disesuaikan, gunakan `gen_vectors.py`.
+
+### 2. Menjalankan Simulasi Manual (Verilator)
+```bash
+verilator --lint-only -Wall -Wno-DECLFILENAME --top-module secure_uart_top src/*.sv
+verilator --binary --timing --trace -Wno-fatal -Wno-lint --top-module tb_secure_uart -Mdir tb/obj src/*.sv tb/tb_secure_uart.sv
+./tb/obj/Vtb_secure_uart
+```
+Hasil yang benar: `ALL 4 TEST SCENARIOS PASSED SUCCESSFULLY!`.
+
+### 3. Menjalankan Otomasi Simulasi di Windows (PowerShell)
 ```powershell
 .\tb\run_sim.ps1
 ```
 
-### 3. Menjalankan Otomasi Simulasi di Linux / WSL (Bash)
+### 4. Menjalankan Otomasi Simulasi di Linux / WSL (Bash)
 ```bash
 chmod +x tb/run_sim.sh
 ./tb/run_sim.sh
