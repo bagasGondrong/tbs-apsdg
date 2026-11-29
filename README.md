@@ -96,7 +96,11 @@ tubes-apsisdig/
 │   └── .gitkeep
 ├── librelane/               # [Bagas] Skrip dan konfigurasi alur LibreLane / OpenLane
 │   └── .gitkeep
-├── src/                     # [Alwi] RTL Source Code SystemVerilog (RTL Lead)
+├── src/                     # [Alwi] RTL Source Code SystemVerilog (RTL & Architecture Lead)
+│   ├── present80_engine.sv  # Mesin cipher PRESENT-80 (31 ronde, iteratif)
+│   ├── secure_uart_top.sv   # Top-level: datapath CTR/CBC-MAC + FSM 8-state
+│   ├── uart_rx.sv           # Penerima serial 115200 bps
+│   ├── uart_tx.sv           # Pengirim serial 115200 bps
 │   └── .gitkeep
 └── tb/                      # [Aldi] Verification Environment (Verification Lead)
     ├── golden_model.py      # Golden Model Python & generator test vector
