@@ -48,7 +48,7 @@ Seluruh logika sekuensial memakai `always_ff` dan kombinasional memakai `always_
   `S = [0xC, 0x5, 0x6, 0xB, 0x9, 0x0, 0xA, 0xD, 0x3, 0xE, 0xF, 0x8, 0x4, 0x7, 0x1, 0x2]`
 - **Lapisan Permutasi (pLayer):** $P(i) = (i // 4) + 16 \times (i \pmod 4)$.
 
-- **Implementasi Engine (`present80_engine`):** Iteratif, satu ronde per clock. Latensi dari `start` sampai `done` adalah 33 clock (31 ronde + XOR kunci akhir). Sinyal `start` diabaikan saat `busy`.
+- **Implementasi Engine (`present80_engine`):** Iteratif, satu ronde per clock, dengan FSM internal 3 state (`E_IDLE`, `E_ROUND`, `E_FINAL`). Latensi dari `start` sampai `done` adalah 33 clock (31 ronde plus XOR kunci akhir). `start` diabaikan saat `busy`, dan `block_out` tetap valid setelah pulsa `done`.
   
 ---
 
