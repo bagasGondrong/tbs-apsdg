@@ -30,6 +30,15 @@ flowchart LR
     CTRL -->|"tx_start, tx_data[7:0]"| TX["UART TX (tx pin)"]
     CTRL --> STATUS["Status Pins\n(status_ack, status_err_auth, status_err_replay)"]
 ```
+Security Controller dirancang sebagai FSM berbasis enum dengan 7 state, dengan pemisahan datapath (CTR, CBC-MAC) dan control path:
+- S_RX: menerima 17 byte frame dari UART RX
+- S_DECODE: memeriksa header dan memuat payload
+- S_KS: memanggil engine untuk keystream CTR
+- S_MAC1: blok pertama CBC-MAC
+- S_MAC2: blok kedua CBC-MAC
+- S_CHECK: menyusun balasan (enkripsi) atau memverifikasi tag dan nonce (dekripsi)
+- S_TX: mengirim balasan lewat UART TX
+Seluruh logika sekuensial memakai `always_ff` dan kombinasional memakai `always_comb`, tanpa latch dan tanpa primitif vendor.
 
 ### Karakteristik Kriptografi PRESENT-80 (ISO/IEC 29192-2):
 - **Ukuran Blok Data:** 64 bit
@@ -100,7 +109,7 @@ tubes-apsisdig/
 │   └── .gitkeep
 ├── src/                     # [Alwi] RTL Source Code SystemVerilog (RTL & Architecture Lead)
 │   ├── present80_engine.sv  # Mesin cipher PRESENT-80 (31 ronde, iteratif)
-│   ├── secure_uart_top.sv   # Top-level: datapath CTR/CBC-MAC + FSM 8-state
+│   ├── secure_uart_top.sv   # Top-level: datapath CTR/CBC-MAC + FSM 7-state
 │   ├── uart_rx.sv           # Penerima serial 115200 bps
 │   ├── uart_tx.sv           # Pengirim serial 115200 bps
 │   └── .gitkeep
