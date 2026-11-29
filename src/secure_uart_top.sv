@@ -1,351 +1,231 @@
-// =============================================================================
-// Module: secure_uart_top
-// Description: Top-Level Secure UART Core with PRESENT-80 (CTR + CBC-MAC)
-// Protocol:
-//   Input Frame  (17 Bytes): Header(1B) Nonce(4B) Payload(8B) Tag(4B)
-//   Output Frame (13 Bytes): Status(1B) Data(8B) Tag(4B)
-// Features:
-//   - Parameterizable Clock and Baud rate
-//   - PRESENT-80 Hardware Block Cipher Engine (ISO/IEC 29192-2)
-//   - CTR Mode Encryption & Decryption
-//   - CBC-MAC Generation & Verification
-//   - Hardware Replay Protection (Monotonic Nonce tracking)
-// Course: Aplikasi Sistem Digital (ACK3DAB3)
-// Author: Aldi (Verification & FPGA Integration Lead)
-// =============================================================================
-
-`timescale 1ns / 1ps
-
+// secure_uart_top.sv -- UART with PRESENT-80 encryption (CTR + CBC-MAC), portable core.
+//
+// Frame, 17 bytes MSB first:  HDR(1) | NONCE(4) | PAYLOAD(8) | TAG(4)
+//   A1 (Encrypt+MAC)    in : A1|nonce|plaintext|xxxx   out: A2|nonce|ciphertext|tag
+//   A2 (Decrypt+Verify) in : A2|nonce|ciphertext|tag   out: C1|nonce|plaintext|0   (ACK)
+//                                                           E1 (bad tag) / E2 (replay) / body = 0
+//   any other header                                    out: E3 (bad header), body = 0
+// One PRESENT-80 engine is time-shared: CTR keystream (1 call) + CBC-MAC (2 calls).
+//   CTR block   = {nonce, 32'h1}          MAC block1 = {8'hA2, nonce, 24'h0}
+//   MAC block2  = E(block1) ^ ciphertext  tag        = top 32 bits of E(block2)
+// Replay protection (A2 only): accept iff nonce > last accepted nonce (reset = 0).
+// Half-duplex: bytes received while a response is being sent are ignored.
 module secure_uart_top #(
-    parameter int CLK_FREQ   = 50_000_000,
-    parameter int BAUD_RATE  = 115_200,
-    parameter logic [79:0] KEY = 80'h0123456789ABCDEF0123
-)(
+    parameter int          CLK_HZ = 50_000_000,
+    parameter int          BAUD   = 115_200,
+    parameter logic [79:0] KEY    = 80'h0123_4567_89AB_CDEF_0123   // demo key
+) (
     input  logic clk,
-    input  logic rst_n,
-    input  logic rx,
-    output logic tx,
-    output logic status_ack,
-    output logic status_err_auth,
-    output logic status_err_replay
+    input  logic rst_n,            // async, active low
+    input  logic uart_rx_i,
+    output logic uart_tx_o,
+    output logic led_ack,          // last A2 frame accepted
+    output logic led_err_auth,     // last A2 frame failed MAC check
+    output logic led_err_replay,   // last A2 frame had a stale nonce
+    output logic led_err_hdr,      // last frame had an unknown header
+    output logic busy_o            // processing / transmitting a frame
 );
 
-    // Protocol Header & Status Codes
-    localparam logic [7:0] CMD_ENCRYPT       = 8'hA1;
-    localparam logic [7:0] CMD_DECRYPT       = 8'hA2;
-    localparam logic [7:0] STATUS_ACK_VAL    = 8'h00;
-    localparam logic [7:0] STATUS_AUTH_VAL   = 8'hE1;
-    localparam logic [7:0] STATUS_REPLAY_VAL = 8'hE2;
+    localparam int CLKS_PER_BIT = CLK_HZ / BAUD;
+    localparam int TIMEOUT_CLKS = CLKS_PER_BIT * 20;   // inter-byte timeout (~2 byte times)
 
-    // FSM States
-    typedef enum logic [3:0] {
-        ST_IDLE            = 4'd0,
-        ST_RECV_FRAME      = 4'd1,
-        ST_CHECK_REPLAY    = 4'd2,
-        ST_CTR_ENC_START   = 4'd3,
-        ST_CTR_ENC_WAIT    = 4'd4,
-        ST_MAC1_START      = 4'd5,
-        ST_MAC1_WAIT       = 4'd6,
-        ST_MAC2_START      = 4'd7,
-        ST_MAC2_WAIT       = 4'd8,
-        ST_CTR_DEC_START   = 4'd9,
-        ST_CTR_DEC_WAIT    = 4'd10,
-        ST_TX_INIT         = 4'd11,
-        ST_TX_BYTE_START   = 4'd12,
-        ST_TX_BYTE_WAIT    = 4'd13
-    } fsm_state_t;
+    localparam logic [7:0] HDR_ENC        = 8'hA1;
+    localparam logic [7:0] HDR_DEC        = 8'hA2;
+    localparam logic [7:0] MAC_HDR        = 8'hA2;
+    localparam logic [7:0] RSP_ACK        = 8'hC1;
+    localparam logic [7:0] RSP_ERR_AUTH   = 8'hE1;
+    localparam logic [7:0] RSP_ERR_REPLAY = 8'hE2;
+    localparam logic [7:0] RSP_ERR_HDR    = 8'hE3;
 
-    fsm_state_t state;
+    typedef enum logic [2:0] {
+        S_RX     = 3'd0,   // collect 17 bytes
+        S_DECODE = 3'd1,   // check header, load payload
+        S_KS     = 3'd2,   // CTR keystream call
+        S_MAC1   = 3'd3,   // CBC-MAC block 1
+        S_MAC2   = 3'd4,   // CBC-MAC block 2
+        S_CHECK  = 3'd5,   // build reply (enc) / verify tag + nonce (dec)
+        S_TX     = 3'd6    // send 17-byte reply
+    } state_t;
+    state_t state;
 
-    // UART RX Interface Signals
-    logic [7:0] rx_byte;
+    // ---- UART blocks ----
+    logic [7:0] rx_data;
     logic       rx_valid;
-
-    // UART TX Interface Signals
+    logic       tx_start, tx_busy;
     logic [7:0] tx_byte;
-    logic       tx_start;
-    logic       tx_busy;
-    logic       tx_done;
 
-    // PRESENT-80 Cipher Engine Signals
-    logic        cipher_start;
-    logic [63:0] cipher_pt;
-    logic [79:0] cipher_key;
-    logic [63:0] cipher_ct;
-    logic        cipher_done;
-    logic        cipher_busy;
+    uart_rx #(.CLKS_PER_BIT(CLKS_PER_BIT)) u_rx (
+        .clk(clk), .rst_n(rst_n), .rx_i(uart_rx_i), .data_o(rx_data), .valid_o(rx_valid));
+    uart_tx #(.CLKS_PER_BIT(CLKS_PER_BIT)) u_tx (
+        .clk(clk), .rst_n(rst_n), .start_i(tx_start), .data_i(tx_byte),
+        .tx_o(uart_tx_o), .busy_o(tx_busy));
 
-    // Frame Buffers and Internal Registers
-    logic [7:0]  rx_buffer [0:16];
-    logic [4:0]  rx_byte_cnt;
+    // ---- cipher engine ----
+    logic        eng_start, eng_done, eng_busy;
+    logic [63:0] eng_in, eng_out;
+    logic        issued;                 // engine call issued, waiting for done
 
-    logic [7:0]  tx_buffer [0:12];
-    logic [3:0]  tx_byte_cnt;
+    present80_engine u_eng (
+        .clk(clk), .rst_n(rst_n), .start(eng_start), .block_in(eng_in), .key_in(KEY),
+        .busy(eng_busy), .done(eng_done), .block_out(eng_out));
 
-    logic [31:0] last_nonce_reg;
+    // ---- datapath registers ----
+    logic [135:0] rx_frame;              // HDR | NONCE | PAYLOAD | TAG
+    logic [4:0]   rx_cnt;
+    logic [23:0]  idle_cnt;
+    logic [63:0]  pl;                    // payload (plaintext or ciphertext)
+    logic [63:0]  mac_acc;               // CBC-MAC chaining value
+    logic         mode_enc;
+    logic [31:0]  last_nonce;
+    logic [135:0] tx_reg;                // reply, shifted out MSB first
+    logic [4:0]   tx_cnt;
 
-    // Decoded Input Fields
-    logic [7:0]  header_reg;
-    logic [31:0] nonce_reg;
-    logic [63:0] payload_reg;
-    logic [31:0] tag_in_reg;
+    logic [31:0]  nonce;
+    logic [31:0]  tag_rx;
+    assign nonce  = rx_frame[127:96];
+    assign tag_rx = rx_frame[31:0];
 
-    // Working Registers for Crypto Pipeline
-    logic [63:0] keystream_reg;
-    logic [63:0] ciphertext_reg;
-    logic [63:0] mac_s1_reg;
-    logic [31:0] computed_tag_reg;
-    logic [63:0] resp_data_reg;
-    logic [31:0] resp_tag_reg;
-    logic [7:0]  resp_status_reg;
+    assign busy_o = (state != S_RX);
 
-    // Module Instantiations
-    uart_rx #(
-        .CLK_FREQ(CLK_FREQ),
-        .BAUD_RATE(BAUD_RATE)
-    ) u_rx (
-        .clk(clk),
-        .rst_n(rst_n),
-        .rx(rx),
-        .data_out(rx_byte),
-        .valid(rx_valid)
-    );
+    // ---- combinational: engine request ----
+    always_comb begin
+        eng_in = '0;
+        case (state)
+            S_KS:    eng_in = {nonce, 32'h0000_0001};
+            S_MAC1:  eng_in = {MAC_HDR, nonce, 24'h0};
+            S_MAC2:  eng_in = mac_acc ^ pl;
+            default: eng_in = '0;
+        endcase
+        eng_start = ((state == S_KS) || (state == S_MAC1) || (state == S_MAC2)) && !issued && !eng_busy;
+    end
 
-    uart_tx #(
-        .CLK_FREQ(CLK_FREQ),
-        .BAUD_RATE(BAUD_RATE)
-    ) u_tx (
-        .clk(clk),
-        .rst_n(rst_n),
-        .start(tx_start),
-        .data_in(tx_byte),
-        .tx(tx),
-        .busy(tx_busy),
-        .done(tx_done)
-    );
-
-    present80_cipher u_present (
-        .clk(clk),
-        .rst_n(rst_n),
-        .start(cipher_start),
-        .plaintext(cipher_pt),
-        .key(cipher_key),
-        .ciphertext(cipher_ct),
-        .done(cipher_done),
-        .busy(cipher_busy)
-    );
-
-    assign cipher_key = KEY;
-
-    // Main Control FSM
+    // ---- sequential: FSM + datapath ----
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
-            state              <= ST_IDLE;
-            rx_byte_cnt        <= 5'd0;
-            tx_byte_cnt        <= 4'd0;
-            tx_start           <= 1'b0;
-            tx_byte            <= 8'd0;
-            cipher_start       <= 1'b0;
-            cipher_pt          <= 64'd0;
-            last_nonce_reg     <= 32'd0;
-            status_ack         <= 1'b0;
-            status_err_auth    <= 1'b0;
-            status_err_replay  <= 1'b0;
-            header_reg         <= 8'd0;
-            nonce_reg          <= 32'd0;
-            payload_reg        <= 64'd0;
-            tag_in_reg         <= 32'd0;
-            keystream_reg      <= 64'd0;
-            ciphertext_reg     <= 64'd0;
-            mac_s1_reg         <= 64'd0;
-            computed_tag_reg   <= 32'd0;
-            resp_data_reg      <= 64'd0;
-            resp_tag_reg       <= 32'd0;
-            resp_status_reg    <= 8'd0;
+            state          <= S_RX;
+            issued         <= 1'b0;
+            rx_frame       <= '0;
+            rx_cnt         <= '0;
+            idle_cnt       <= '0;
+            pl             <= '0;
+            mac_acc        <= '0;
+            mode_enc       <= 1'b0;
+            last_nonce     <= '0;
+            tx_reg         <= '0;
+            tx_cnt         <= '0;
+            tx_start       <= 1'b0;
+            tx_byte        <= '0;
+            led_ack        <= 1'b0;
+            led_err_auth   <= 1'b0;
+            led_err_replay <= 1'b0;
+            led_err_hdr    <= 1'b0;
         end else begin
-            tx_start     <= 1'b0;
-            cipher_start <= 1'b0;
-
+            tx_start <= 1'b0;
             case (state)
-                ST_IDLE: begin
-                    rx_byte_cnt <= 5'd0;
+                S_RX: begin
                     if (rx_valid) begin
-                        rx_buffer[0] <= rx_byte;
-                        rx_byte_cnt  <= 5'd1;
-                        state        <= ST_RECV_FRAME;
+                        rx_frame <= {rx_frame[127:0], rx_data};
+                        idle_cnt <= '0;
+                        if (rx_cnt == 5'd16) begin
+                            rx_cnt <= '0;
+                            state  <= S_DECODE;
+                        end else rx_cnt <= rx_cnt + 5'd1;
+                    end else if (rx_cnt != 5'd0) begin           // drop a stalled partial frame
+                        if (idle_cnt == 24'(TIMEOUT_CLKS)) begin
+                            rx_cnt   <= '0;
+                            idle_cnt <= '0;
+                        end else idle_cnt <= idle_cnt + 24'd1;
                     end
                 end
 
-                ST_RECV_FRAME: begin
-                    if (rx_valid) begin
-                        rx_buffer[rx_byte_cnt] <= rx_byte;
-                        if (rx_byte_cnt == 5'd16) begin
-                            // 17 bytes fully received, unpack frame
-                            header_reg  <= rx_buffer[0];
-                            nonce_reg   <= {rx_buffer[1], rx_buffer[2], rx_buffer[3], rx_buffer[4]};
-                            payload_reg <= {rx_buffer[5],  rx_buffer[6],  rx_buffer[7],  rx_buffer[8],
-                                            rx_buffer[9],  rx_buffer[10], rx_buffer[11], rx_buffer[12]};
-                            tag_in_reg  <= {rx_buffer[13], rx_buffer[14], rx_buffer[15], rx_byte};
-                            state       <= ST_CHECK_REPLAY;
-                        end else begin
-                            rx_byte_cnt <= rx_byte_cnt + 5'd1;
+                S_DECODE: begin
+                    led_ack        <= 1'b0;
+                    led_err_auth   <= 1'b0;
+                    led_err_replay <= 1'b0;
+                    led_err_hdr    <= 1'b0;
+                    pl             <= rx_frame[95:32];
+                    case (rx_frame[135:128])
+                        HDR_ENC: begin mode_enc <= 1'b1; state <= S_KS;   end
+                        HDR_DEC: begin mode_enc <= 1'b0; state <= S_MAC1; end
+                        default: begin
+                            tx_reg      <= {RSP_ERR_HDR, 128'h0};
+                            led_err_hdr <= 1'b1;
+                            tx_cnt      <= '0;
+                            state       <= S_TX;
+                        end
+                    endcase
+                end
+
+                S_KS: begin
+                    if (!issued) issued <= 1'b1;
+                    else if (eng_done) begin
+                        issued <= 1'b0;
+                        if (mode_enc) begin                       // plaintext -> ciphertext
+                            pl    <= pl ^ eng_out;
+                            state <= S_MAC1;
+                        end else begin                            // verified: ciphertext -> plaintext
+                            tx_reg     <= {RSP_ACK, nonce, pl ^ eng_out, 32'h0};
+                            last_nonce <= nonce;
+                            led_ack    <= 1'b1;
+                            tx_cnt     <= '0;
+                            state      <= S_TX;
                         end
                     end
                 end
 
-                ST_CHECK_REPLAY: begin
-                    // Replay protection: Nonce must be strictly greater than last_nonce_reg
-                    if (nonce_reg <= last_nonce_reg) begin
-                        resp_status_reg   <= STATUS_REPLAY_VAL;
-                        status_ack        <= 1'b0;
-                        status_err_auth   <= 1'b0;
-                        status_err_replay <= 1'b1;
-                        resp_data_reg     <= 64'd0;
-                        resp_tag_reg      <= 32'd0;
-                        state             <= ST_TX_INIT;
-                    end else if (header_reg == CMD_ENCRYPT) begin
-                        // Proceed to Encrypt: Step 1 is CTR Keystream generation
-                        cipher_pt    <= {nonce_reg, 32'h00000001};
-                        cipher_start <= 1'b1;
-                        state        <= ST_CTR_ENC_WAIT;
-                    end else if (header_reg == CMD_DECRYPT) begin
-                        // Proceed to Decrypt: Step 1 is CBC-MAC Step 1 calculation
-                        cipher_pt    <= {header_reg, nonce_reg, 24'd0};
-                        cipher_start <= 1'b1;
-                        state        <= ST_MAC1_WAIT;
+                S_MAC1: begin
+                    if (!issued) issued <= 1'b1;
+                    else if (eng_done) begin
+                        issued  <= 1'b0;
+                        mac_acc <= eng_out;
+                        state   <= S_MAC2;
+                    end
+                end
+
+                S_MAC2: begin
+                    if (!issued) issued <= 1'b1;
+                    else if (eng_done) begin
+                        issued  <= 1'b0;
+                        mac_acc <= eng_out;
+                        state   <= S_CHECK;
+                    end
+                end
+
+                S_CHECK: begin
+                    if (mode_enc) begin
+                        tx_reg <= {HDR_DEC, nonce, pl, mac_acc[63:32]};
+                        tx_cnt <= '0;
+                        state  <= S_TX;
+                    end else if (mac_acc[63:32] != tag_rx) begin
+                        tx_reg       <= {RSP_ERR_AUTH, 128'h0};
+                        led_err_auth <= 1'b1;
+                        tx_cnt       <= '0;
+                        state        <= S_TX;
+                    end else if (nonce <= last_nonce) begin
+                        tx_reg         <= {RSP_ERR_REPLAY, 128'h0};
+                        led_err_replay <= 1'b1;
+                        tx_cnt         <= '0;
+                        state          <= S_TX;
                     end else begin
-                        // Unknown command header
-                        resp_status_reg   <= STATUS_AUTH_VAL;
-                        status_ack        <= 1'b0;
-                        status_err_auth   <= 1'b1;
-                        status_err_replay <= 1'b0;
-                        resp_data_reg     <= 64'd0;
-                        resp_tag_reg      <= 32'd0;
-                        state             <= ST_TX_INIT;
+                        state <= S_KS;                            // tag + nonce OK -> decrypt
                     end
                 end
 
-                // -------------------------------------------------------------
-                // ENCRYPTION PATH
-                // -------------------------------------------------------------
-                ST_CTR_ENC_WAIT: begin
-                    if (cipher_done) begin
-                        keystream_reg  <= cipher_ct;
-                        ciphertext_reg <= payload_reg ^ cipher_ct;
-                        resp_data_reg  <= payload_reg ^ cipher_ct;
-                        // Trigger CBC-MAC Block 1
-                        cipher_pt    <= {header_reg, nonce_reg, 24'd0};
-                        cipher_start <= 1'b1;
-                        state        <= ST_MAC1_WAIT;
-                    end
-                end
-
-                ST_MAC1_WAIT: begin
-                    if (cipher_done) begin
-                        mac_s1_reg <= cipher_ct;
-                        // For Encrypt: XOR with ciphertext_reg
-                        // For Decrypt: XOR with payload_reg (which holds the received ciphertext)
-                        if (header_reg == CMD_ENCRYPT) begin
-                            cipher_pt <= cipher_ct ^ ciphertext_reg;
+                S_TX: begin
+                    if (!tx_busy && !tx_start) begin
+                        if (tx_cnt == 5'd17) begin
+                            tx_cnt <= '0;
+                            state  <= S_RX;
                         end else begin
-                            cipher_pt <= cipher_ct ^ payload_reg;
-                        end
-                        cipher_start <= 1'b1;
-                        state        <= ST_MAC2_WAIT;
-                    end
-                end
-
-                ST_MAC2_WAIT: begin
-                    if (cipher_done) begin
-                        computed_tag_reg <= cipher_ct[63:32];
-                        if (header_reg == CMD_ENCRYPT) begin
-                            // Encryption Success
-                            resp_status_reg   <= STATUS_ACK_VAL;
-                            status_ack        <= 1'b1;
-                            status_err_auth   <= 1'b0;
-                            status_err_replay <= 1'b0;
-                            resp_tag_reg      <= cipher_ct[63:32];
-                            last_nonce_reg    <= nonce_reg; // Advance replay counter
-                            state             <= ST_TX_INIT;
-                        end else begin
-                            // Decrypt: Verify received MAC Tag
-                            if (tag_in_reg == cipher_ct[63:32]) begin
-                                // Authentication Verified!
-                                resp_status_reg   <= STATUS_ACK_VAL;
-                                status_ack        <= 1'b1;
-                                status_err_auth   <= 1'b0;
-                                status_err_replay <= 1'b0;
-                                resp_tag_reg      <= cipher_ct[63:32];
-                                last_nonce_reg    <= nonce_reg; // Advance replay counter
-                                // Now recover plaintext via CTR decryption
-                                cipher_pt    <= {nonce_reg, 32'h00000001};
-                                cipher_start <= 1'b1;
-                                state        <= ST_CTR_DEC_WAIT;
-                            end else begin
-                                // Authentication Failed (Tampering detected!)
-                                resp_status_reg   <= STATUS_AUTH_VAL;
-                                status_ack        <= 1'b0;
-                                status_err_auth   <= 1'b1;
-                                status_err_replay <= 1'b0;
-                                resp_data_reg     <= 64'd0;
-                                resp_tag_reg      <= 32'd0;
-                                state             <= ST_TX_INIT;
-                            end
+                            tx_start <= 1'b1;
+                            tx_byte  <= tx_reg[135:128];
+                            tx_reg   <= {tx_reg[127:0], 8'h00};
+                            tx_cnt   <= tx_cnt + 5'd1;
                         end
                     end
                 end
 
-                ST_CTR_DEC_WAIT: begin
-                    if (cipher_done) begin
-                        // Decrypted plaintext: payload ^ keystream
-                        resp_data_reg <= payload_reg ^ cipher_ct;
-                        state         <= ST_TX_INIT;
-                    end
-                end
-
-                // -------------------------------------------------------------
-                // RESPONSE TRANSMISSION PATH (13 Bytes)
-                // -------------------------------------------------------------
-                ST_TX_INIT: begin
-                    // Load 13-byte response frame into tx_buffer
-                    tx_buffer[0]  <= resp_status_reg;
-                    tx_buffer[1]  <= resp_data_reg[63:56];
-                    tx_buffer[2]  <= resp_data_reg[55:48];
-                    tx_buffer[3]  <= resp_data_reg[47:40];
-                    tx_buffer[4]  <= resp_data_reg[39:32];
-                    tx_buffer[5]  <= resp_data_reg[31:24];
-                    tx_buffer[6]  <= resp_data_reg[23:16];
-                    tx_buffer[7]  <= resp_data_reg[15:8];
-                    tx_buffer[8]  <= resp_data_reg[7:0];
-                    tx_buffer[9]  <= resp_tag_reg[31:24];
-                    tx_buffer[10] <= resp_tag_reg[23:16];
-                    tx_buffer[11] <= resp_tag_reg[15:8];
-                    tx_buffer[12] <= resp_tag_reg[7:0];
-                    tx_byte_cnt   <= 4'd0;
-                    state         <= ST_TX_BYTE_START;
-                end
-
-                ST_TX_BYTE_START: begin
-                    if (!tx_busy) begin
-                        tx_byte  <= tx_buffer[tx_byte_cnt];
-                        tx_start <= 1'b1;
-                        state    <= ST_TX_BYTE_WAIT;
-                    end
-                end
-
-                ST_TX_BYTE_WAIT: begin
-                    if (tx_done) begin
-                        if (tx_byte_cnt == 4'd12) begin
-                            // All 13 bytes sent!
-                            state <= ST_IDLE;
-                        end else begin
-                            tx_byte_cnt <= tx_byte_cnt + 4'd1;
-                            state       <= ST_TX_BYTE_START;
-                        end
-                    end
-                end
-
-                default: state <= ST_IDLE;
+                default: state <= S_RX;
             endcase
         end
     end

@@ -1,102 +1,74 @@
-// =============================================================================
-// Module: uart_tx
-// Description: UART 8N1 Transmitter (LSB first)
-// Course: Aplikasi Sistem Digital (ACK3DAB3)
-// Author: Aldi (Verification & FPGA Integration Lead)
-// =============================================================================
-
-`timescale 1ns / 1ps
-
+// uart_tx.sv -- UART transmitter, 8N1, LSB first.
+// Pulse start_i for 1 cycle while busy_o = 0; data_i is sampled on that cycle.
 module uart_tx #(
-    parameter int CLK_FREQ  = 50_000_000,
-    parameter int BAUD_RATE = 115_200
-)(
+    parameter int CLKS_PER_BIT = 434          // CLK_HZ / BAUD
+) (
     input  logic       clk,
     input  logic       rst_n,
-    input  logic       start,
-    input  logic [7:0] data_in,
-    output logic       tx,
-    output logic       busy,
-    output logic       done
+    input  logic       start_i,
+    input  logic [7:0] data_i,
+    output logic       tx_o,
+    output logic       busy_o
 );
 
-    localparam int CLKS_PER_BIT = CLK_FREQ / BAUD_RATE;
+    typedef enum logic [1:0] {T_IDLE, T_START, T_DATA, T_STOP} t_state_t;
+    t_state_t t_state;
 
-    typedef enum logic [1:0] {
-        TX_IDLE  = 2'b00,
-        TX_START = 2'b01,
-        TX_DATA  = 2'b10,
-        TX_STOP  = 2'b11
-    } tx_state_t;
-
-    tx_state_t   state;
-    int unsigned clk_cnt;
+    logic [15:0] clk_cnt;
     logic [2:0]  bit_idx;
-    logic [7:0]  tx_shift;
+    logic [7:0]  shift;
 
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
-            state    <= TX_IDLE;
-            clk_cnt  <= 0;
-            bit_idx  <= 3'd0;
-            tx_shift <= 8'd0;
-            tx       <= 1'b1;
-            busy     <= 1'b0;
-            done     <= 1'b0;
+            t_state <= T_IDLE;
+            clk_cnt <= '0;
+            bit_idx <= '0;
+            shift   <= '0;
+            tx_o    <= 1'b1;
         end else begin
-            done <= 1'b0; // Default pulse
-            case (state)
-                TX_IDLE: begin
-                    tx   <= 1'b1;
-                    busy <= 1'b0;
-                    if (start) begin
-                        tx_shift <= data_in;
-                        busy     <= 1'b1;
-                        state    <= TX_START;
-                        clk_cnt  <= 0;
+            case (t_state)
+                T_IDLE: begin
+                    tx_o    <= 1'b1;
+                    clk_cnt <= '0;
+                    bit_idx <= '0;
+                    if (start_i) begin
+                        shift   <= data_i;
+                        tx_o    <= 1'b0;                        // start bit
+                        t_state <= T_START;
                     end
                 end
-
-                TX_START: begin
-                    tx <= 1'b0; // Start bit
-                    if (clk_cnt == CLKS_PER_BIT - 1) begin
-                        clk_cnt <= 0;
-                        bit_idx <= 3'd0;
-                        state   <= TX_DATA;
-                    end else begin
-                        clk_cnt <= clk_cnt + 1;
-                    end
+                T_START: begin
+                    if (clk_cnt == 16'(CLKS_PER_BIT - 1)) begin
+                        clk_cnt <= '0;
+                        tx_o    <= shift[0];                    // bit 0
+                        shift   <= {1'b0, shift[7:1]};
+                        t_state <= T_DATA;
+                    end else clk_cnt <= clk_cnt + 16'd1;
                 end
-
-                TX_DATA: begin
-                    tx <= tx_shift[bit_idx]; // LSB first
-                    if (clk_cnt == CLKS_PER_BIT - 1) begin
-                        clk_cnt <= 0;
+                T_DATA: begin
+                    if (clk_cnt == 16'(CLKS_PER_BIT - 1)) begin
+                        clk_cnt <= '0;
                         if (bit_idx == 3'd7) begin
-                            state <= TX_STOP;
+                            tx_o    <= 1'b1;                    // stop bit
+                            t_state <= T_STOP;
                         end else begin
+                            tx_o    <= shift[0];
+                            shift   <= {1'b0, shift[7:1]};
                             bit_idx <= bit_idx + 3'd1;
                         end
-                    end else begin
-                        clk_cnt <= clk_cnt + 1;
-                    end
+                    end else clk_cnt <= clk_cnt + 16'd1;
                 end
-
-                TX_STOP: begin
-                    tx <= 1'b1; // Stop bit
-                    if (clk_cnt == CLKS_PER_BIT - 1) begin
-                        clk_cnt <= 0;
-                        state   <= TX_IDLE;
-                        busy    <= 1'b0;
-                        done    <= 1'b1;
-                    end else begin
-                        clk_cnt <= clk_cnt + 1;
-                    end
+                T_STOP: begin
+                    if (clk_cnt == 16'(CLKS_PER_BIT - 1)) begin
+                        clk_cnt <= '0;
+                        t_state <= T_IDLE;
+                    end else clk_cnt <= clk_cnt + 16'd1;
                 end
-
-                default: state <= TX_IDLE;
+                default: t_state <= T_IDLE;
             endcase
         end
     end
+
+    assign busy_o = (t_state != T_IDLE);
 
 endmodule
