@@ -23,12 +23,12 @@ Modul top-level `secure_uart_top` mengintegrasikan UART Receiver, UART Transmitt
 
 ```mermaid
 flowchart LR
-    RX["UART RX (rx pin)"] -->|"rx_valid, rx_data[7:0]"| CTRL["Security Controller FSM"]
+    RX["UART RX (uart_rx_i)"] -->|"rx_valid, rx_data[7:0]"| CTRL["Security Controller FSM"]
     CTRL -->|"start, block_in[63:0], key_in[79:0]"| PRESENT["present80_engine\n(PRESENT-80, ISO/IEC 29192-2)"]
     PRESENT -->|"busy, done, block_out[63:0]"| CTRL
-    CTRL -->|"Nonce Check"| REPLAY["Replay Protection Register\n(last_nonce_reg)"]
-    CTRL -->|"tx_start, tx_data[7:0]"| TX["UART TX (tx pin)"]
-    CTRL --> STATUS["Status Pins\n(status_ack, status_err_auth, status_err_replay)"]
+    CTRL -->|"Nonce Check"| REPLAY["Replay Protection Register\n(last_nonce)"]
+    CTRL -->|"tx_start, tx_byte[7:0]"| TX["UART TX (uart_tx_o)"]
+    CTRL --> STATUS["Status Pins\n(led_ack, led_err_auth, led_err_replay, led_err_hdr, busy_o)"]
 ```
 Security Controller dirancang sebagai FSM berbasis enum dengan 7 state, dengan pemisahan datapath (CTR, CBC-MAC) dan control path:
 - S_RX: menerima 17 byte frame dari UART RX
@@ -59,17 +59,20 @@ Komunikasi UART menggunakan format standar **8N1** (8 data bit, no parity, 1 sto
 ### A. Format Frame Masukan (17 Byte) - Host ke FPGA
 | Offset | Nama Field | Ukuran | Deskripsi |
 |---|---|---|---|
-| Byte 0 | **Header** | 1 Byte | `0xA1`: Encrypt + Generate MAC<br>`0xA2`: Decrypt + Verify MAC |
-| Byte 1..4 | **Nonce / Counter** | 4 Byte | 32-bit big-endian unsigned integer. Harus lebih besar dari nonce sebelumnya ($Nonce > last\_nonce$). |
-| Byte 5..12 | **Payload** | 8 Byte | 64-bit data blok (*Plaintext* pada `0xA1`, *Ciphertext* pada `0xA2`). |
-| Byte 13..16 | **CBC-MAC Tag** | 4 Byte | 32-bit tag autentikasi (diabaikan saat `0xA1`, diverifikasi saat `0xA2`). |
+| Byte 0 | **Header** | 1 Byte | `0xA1`: Encrypt + Generate MAC<br>`0xA2`: Decrypt + Verify MAC<br>Header lain: ditolak dengan `ERR_HDR (0xE3)` |
+| Byte 1..4 | **Nonce / Counter** | 4 Byte | 32-bit big-endian. Pada `0xA2`, harus lebih besar dari nonce terakhir yang diterima ($Nonce > last\_nonce$, reset = 0). |
+| Byte 5..12 | **Payload** | 8 Byte | 64-bit blok (*Plaintext* pada `0xA1`, *Ciphertext* pada `0xA2`). |
+| Byte 13..16 | **CBC-MAC Tag** | 4 Byte | 32-bit tag (diabaikan pada `0xA1`, diverifikasi pada `0xA2`). |
 
-### B. Format Frame Keluaran (13 Byte) - FPGA ke Host
+### B. Format Frame Keluaran (17 Byte) - FPGA ke Host
 | Offset | Nama Field | Ukuran | Deskripsi |
 |---|---|---|---|
-| Byte 0 | **Status Code** | 1 Byte | `0x00` = **ACK** (Sukses)<br>`0xE1` = **ERR_AUTH** (Autentikasi/Integritas Gagal)<br>`0xE2` = **ERR_REPLAY** (Serangan Replay Terdeteksi) |
-| Byte 1..8 | **Data** | 8 Byte | 64-bit respons (*Ciphertext* pada `0xA1`, *Plaintext* pada `0xA2`, `0x00` jika error). |
-| Byte 9..12 | **CBC-MAC Tag** | 4 Byte | 32-bit tag autentikasi hasil komputasi hardware (`0x00` jika error). |
+| Byte 0 | **Header / Status** | 1 Byte | `0xA2` = respons sukses untuk `0xA1` (Encrypt)<br>`0xC1` = **ACK** untuk `0xA2` (Decrypt sukses)<br>`0xE1` = **ERR_AUTH** (tag tidak cocok)<br>`0xE2` = **ERR_REPLAY** (nonce lama)<br>`0xE3` = **ERR_HDR** (header tidak dikenal) |
+| Byte 1..4 | **Nonce** | 4 Byte | Nonce yang sama dengan masukan (`0x00000000` jika error). |
+| Byte 5..12 | **Data** | 8 Byte | *Ciphertext* untuk `0xA1`, *Plaintext* untuk `0xA2`, `0x00` jika error. |
+| Byte 13..16 | **CBC-MAC Tag** | 4 Byte | Tag hasil hardware untuk `0xA1`; `0x00` untuk ACK `0xA2` dan saat error. |
+
+Tag adalah 32 bit teratas dari E(block2), dengan CTR block = {nonce, 32'h1} dan MAC block1 = {8'hA2, nonce, 24'h0}. Verifikasi tag dilakukan sebelum cek replay, sehingga paket yang dimanipulasi menghasilkan `0xE1`. Sistem half-duplex: byte yang masuk saat balasan dikirim diabaikan.
 
 ---
 
@@ -78,20 +81,22 @@ Komunikasi UART menggunakan format standar **8N1** (8 data bit, no parity, 1 sto
 ### Parameter Modul
 | Parameter | Tipe Data | Nilai Default | Deskripsi |
 |---|---|---|---|
-| `CLK_FREQ` | `int` | `50_000_000` | Frekuensi clock sistem (50 MHz) |
-| `BAUD_RATE` | `int` | `115_200` | Kecepatan baud UART (115.200 bps) |
-| `KEY` | `logic [79:0]` | `80'h0123456789ABCDEF0123` | Kunci simetris 80-bit PRESENT-80 |
+| `CLK_HZ` | `int` | `50_000_000` | Frekuensi clock sistem (50 MHz) |
+| `BAUD` | `int` | `115_200` | Kecepatan baud UART |
+| `KEY` | `logic [79:0]` | `80'h0123_4567_89AB_CDEF_0123` | Kunci simetris PRESENT-80 (kunci demo) |
 
 ### Port I/O
 | Nama Port | Arah | Lebar | Deskripsi |
 |---|---|---|---|
-| `clk` | Input | 1 bit | Sinyal clock sistem 50 MHz |
+| `clk` | Input | 1 bit | Clock sistem 50 MHz |
 | `rst_n` | Input | 1 bit | Asynchronous reset (active-low) |
-| `rx` | Input | 1 bit | Saluran serial UART RX (masukan dari host) |
-| `tx` | Output | 1 bit | Saluran serial UART TX (keluaran respons ke host) |
-| `status_ack` | Output | 1 bit | Indikator hardware aktif tinggi saat status `ACK (0x00)` |
-| `status_err_auth` | Output | 1 bit | Indikator hardware aktif tinggi saat status `ERR_AUTH (0xE1)` |
-| `status_err_replay` | Output | 1 bit | Indikator hardware aktif tinggi saat status `ERR_REPLAY (0xE2)` |
+| `uart_rx_i` | Input | 1 bit | Serial UART RX dari host |
+| `uart_tx_o` | Output | 1 bit | Serial UART TX ke host |
+| `led_ack` | Output | 1 bit | Aktif tinggi: frame A2 terakhir diterima (ACK `0xC1`) |
+| `led_err_auth` | Output | 1 bit | Aktif tinggi: frame A2 terakhir gagal cek MAC (`0xE1`) |
+| `led_err_replay` | Output | 1 bit | Aktif tinggi: frame A2 terakhir nonce basi (`0xE2`) |
+| `led_err_hdr` | Output | 1 bit | Aktif tinggi: frame terakhir header tidak dikenal (`0xE3`) |
+| `busy_o` | Output | 1 bit | Aktif tinggi saat memproses atau mengirim frame |
 
 ---
 
