@@ -24,8 +24,8 @@ Modul top-level `secure_uart_top` mengintegrasikan UART Receiver, UART Transmitt
 ```mermaid
 flowchart LR
     RX["UART RX (rx pin)"] -->|"rx_valid, rx_data[7:0]"| CTRL["Security Controller FSM"]
-    CTRL -->|"Start, Plaintext[63:0], Key[79:0]"| PRESENT["PRESENT-80 Cipher Core\n(ISO/IEC 29192-2)"]
-    PRESENT -->|"Done, Ciphertext[63:0]"| CTRL
+    CTRL -->|"start, block_in[63:0], key_in[79:0]"| PRESENT["present80_engine\n(PRESENT-80, ISO/IEC 29192-2)"]
+    PRESENT -->|"busy, done, block_out[63:0]"| CTRL
     CTRL -->|"Nonce Check"| REPLAY["Replay Protection Register\n(last_nonce_reg)"]
     CTRL -->|"tx_start, tx_data[7:0]"| TX["UART TX (tx pin)"]
     CTRL --> STATUS["Status Pins\n(status_ack, status_err_auth, status_err_replay)"]
@@ -39,6 +39,8 @@ flowchart LR
   `S = [0xC, 0x5, 0x6, 0xB, 0x9, 0x0, 0xA, 0xD, 0x3, 0xE, 0xF, 0x8, 0x4, 0x7, 0x1, 0x2]`
 - **Lapisan Permutasi (pLayer):** $P(i) = (i // 4) + 16 \times (i \pmod 4)$.
 
+- **Implementasi Engine (`present80_engine`):** Iteratif, satu ronde per clock. Latensi dari `start` sampai `done` adalah 33 clock (31 ronde + XOR kunci akhir). Sinyal `start` diabaikan saat `busy`.
+  
 ---
 
 ## 3. Spesifikasi Protokol Komunikasi UART
