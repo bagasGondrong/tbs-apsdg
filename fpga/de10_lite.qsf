@@ -1,0 +1,72 @@
+# ==============================================================================
+# Board      : Terasic DE10-Lite (Intel MAX 10 - 10M50DAF484C7G)
+# Top Module : fpga_wrapper (fpga/fpga_wrapper.sv)
+# Course     : Aplikasi Sistem Digital (ACK3DAB3) - Deliverable W12
+# Author     : Aldi (Verification & FPGA Integration Lead)
+# ==============================================================================
+
+set_global_assignment -name FAMILY "MAX 10"
+set_global_assignment -name DEVICE 10M50DAF484C7G
+set_global_assignment -name TOP_LEVEL_ENTITY fpga_wrapper
+set_global_assignment -name ORIGINAL_QUARTUS_VERSION 20.1.1
+set_global_assignment -name PROJECT_OUTPUT_DIRECTORY output_files
+set_global_assignment -name MIN_CORE_JUNCTION_TEMP 0
+set_global_assignment -name MAX_CORE_JUNCTION_TEMP 85
+set_global_assignment -name ERROR_CHECK_FREQUENCY_DIVISOR 256
+set_global_assignment -name POWER_PRESET_COOLING_SOLUTION "23 MM HEAT SINK WITH 200 LFPM AIRFLOW"
+set_global_assignment -name POWER_BOARD_THERMAL_MODEL "NONE (CONSERVATIVE)"
+
+# Top-Level Wrapper Parameters (50 MHz Clock, Active-Low KEY0 Reset)
+set_parameter -name BOARD_CLK_HZ 50000000
+set_parameter -name BAUD 115200
+set_parameter -name RST_ACTIVE_LOW 1
+
+# SystemVerilog RTL Source Files (assuming Quartus project is inside fpga/)
+set_global_assignment -name SYSTEMVERILOG_FILE ../src/present80_engine.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../src/uart_rx.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../src/uart_tx.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../src/secure_uart_top.sv
+set_global_assignment -name SYSTEMVERILOG_FILE fpga_wrapper.sv
+
+# ------------------------------------------------------------------------------
+# 50 MHz System Clock (MAX10_CLK1_50 -> PIN_P11)
+# ------------------------------------------------------------------------------
+set_location_assignment PIN_P11 -to clk_i
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to clk_i
+
+# ------------------------------------------------------------------------------
+# Reset Push Button (KEY[0] -> PIN_B8, Schmitt Trigger, Active-LOW)
+# ------------------------------------------------------------------------------
+set_location_assignment PIN_B8 -to btn_rst_i
+set_instance_assignment -name IO_STANDARD "3.3 V SCHMITT TRIGGER" -to btn_rst_i
+
+# ------------------------------------------------------------------------------
+# External USB-to-TTL UART Interface via Arduino Header (3.3V Logic ONLY!)
+#   PIN_AB5 = ARDUINO_IO[0] (D0 / RX) <- Connect USB-TTL Dongle TXD here
+#   PIN_AB6 = ARDUINO_IO[1] (D1 / TX) -> Connect USB-TTL Dongle RXD here
+#   GND     = Connect USB-TTL Dongle GND to DE10-Lite GND pin
+# ------------------------------------------------------------------------------
+set_location_assignment PIN_AB5 -to uart_rx_i
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to uart_rx_i
+
+set_location_assignment PIN_AB6 -to uart_tx_o
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to uart_tx_o
+
+# Alternative 40-Pin GPIO JP1 Header (uncomment if using JP1 instead of Arduino header):
+# set_location_assignment PIN_V10 -to uart_rx_i
+# set_location_assignment PIN_W10 -to uart_tx_o
+
+# ------------------------------------------------------------------------------
+# Status & Heartbeat Red LEDs (LEDR[0]..LEDR[3])
+# ------------------------------------------------------------------------------
+set_location_assignment PIN_A8 -to led_ack_o
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to led_ack_o
+
+set_location_assignment PIN_A9 -to led_err_auth_o
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to led_err_auth_o
+
+set_location_assignment PIN_A10 -to led_err_replay_o
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to led_err_replay_o
+
+set_location_assignment PIN_B10 -to led_alive_o
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to led_alive_o

@@ -12,8 +12,10 @@ tb_secure_uart.rst_n
 @28
 tb_secure_uart.rx
 tb_secure_uart.tx
+tb_secure_uart.dut_busy
 tb_secure_uart.status_ack
 tb_secure_uart.status_err_auth
 tb_secure_uart.status_err_replay
+tb_secure_uart.status_err_hdr
 [pattern_trace] 1
 [pattern_trace] 0

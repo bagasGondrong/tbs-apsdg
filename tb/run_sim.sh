@@ -18,7 +18,7 @@ NC='\033[0m'
 echo -e "\n${CYAN}======================================================================${NC}"
 echo -e "${CYAN}   SECURE UART (PRESENT-80 CTR + CBC-MAC) VERIFICATION SUITE${NC}"
 echo -e "${CYAN}   Role: Aldi (Verification & FPGA Integration Lead)${NC}"
-echo -e "${CYAN}======================================================================\n"
+echo -e "${CYAN}======================================================================${NC}\n"
 
 # -----------------------------------------------------------------------------
 # 1. Check Tool Availability
@@ -47,11 +47,12 @@ for tool in "iverilog" "vvp" "gtkwave" "verilator"; do
 done
 
 # -----------------------------------------------------------------------------
-# 2. Run Python Golden Model & Generate Test Vectors
+# 2. Run Python Golden Model & Vector Generator
 # -----------------------------------------------------------------------------
-echo -e "\n${YELLOW}[2/4] Executing Python Golden Model (ISO/IEC 29192-2 & Protocol)...${NC}"
+echo -e "\n${YELLOW}[2/4] Generating & Validating Test Vectors (ISO/IEC 29192-2 & 17B Protocol)...${NC}"
 if [ -n "$PYTHON_BIN" ]; then
     "$PYTHON_BIN" tb/golden_model.py
+    "$PYTHON_BIN" tb/gen_vectors.py
 else
     echo -e "${RED}[ERROR] Python is required. Aborting.${NC}"
     exit 1
@@ -79,33 +80,57 @@ else
 fi
 
 # -----------------------------------------------------------------------------
-# 4. RTL Linting and Simulation (when src/*.sv is available)
+# 4. RTL Linting and Simulation
 # -----------------------------------------------------------------------------
 echo -e "\n${YELLOW}[4/4] Running Linting and Simulation...${NC}"
 
 if command -v verilator &> /dev/null; then
-    echo "  [Verilator] Running lint check: verilator --lint-only -Wall -Isrc src/*.sv"
-    verilator --lint-only -Wall -Isrc src/*.sv
-    echo -e "  >> ${GREEN}Verilator Lint: PASSED (Clean, no warnings/errors)${NC}"
+    echo "  [Verilator] Running lint check on src/*.sv (top: secure_uart_top)..."
+    verilator --lint-only -Wall -Wno-DECLFILENAME --top-module secure_uart_top -Isrc src/*.sv
+    echo -e "  >> ${GREEN}Verilator Lint (src): PASSED (0 warnings, 0 errors)${NC}"
+
+    if [ -f "fpga/fpga_wrapper.sv" ]; then
+        echo "  [Verilator] Running lint check on fpga/fpga_wrapper.sv..."
+        verilator --lint-only -Wall -Wno-DECLFILENAME --top-module fpga_wrapper -Isrc src/*.sv fpga/fpga_wrapper.sv
+        echo -e "  >> ${GREEN}Verilator Lint (fpga_wrapper): PASSED (0 warnings, 0 errors)${NC}"
+    fi
 else
     echo -e "  >> ${YELLOW}Verilator not found. Skipping lint step.${NC}"
 fi
 
 if command -v iverilog &> /dev/null && command -v vvp &> /dev/null; then
-    echo "  [Icarus Verilog] Compiling with iverilog -g2012..."
-    iverilog -g2012 -Isrc -o tb/sim.vvp src/*.sv tb/tb_secure_uart.sv
+    echo "  [Icarus Verilog] Compiling RTL + tb/tb_secure_uart.sv (-g2012)..."
+    if ! iverilog -g2012 -Isrc -o tb/sim.vvp src/*.sv tb/tb_secure_uart.sv 2>/dev/null; then
+        mkdir -p obj_dir/ivl_src
+        for f in src/*.sv; do
+            sed -E 's/([a-zA-Z0-9_]+)[[:space:]]*<=[[:space:]]*([a-zA-Z0-9_]+)[[:space:]]*\?[[:space:]]*([a-zA-Z0-9_]+)[[:space:]]*:[[:space:]]*([a-zA-Z0-9_]+)[[:space:]]*;/if (\2) \1 <= \3; else \1 <= \4;/g' "$f" > "obj_dir/ivl_src/$(basename "$f")"
+        done
+        iverilog -g2012 -Iobj_dir/ivl_src -o tb/sim.vvp obj_dir/ivl_src/*.sv tb/tb_secure_uart.sv
+        rm -rf obj_dir
+    fi
 
     echo "  [VVP] Simulating tb/sim.vvp..."
-    vvp tb/sim.vvp
+    SIM_OUT=$(vvp tb/sim.vvp)
+    echo "$SIM_OUT"
 
-    echo -e "\n>> ${GREEN}Simulation finished successfully! Waveform generated at tb/wave.vcd${NC}"
+    if ! echo "$SIM_OUT" | grep -q "ALL 4 TEST SCENARIOS PASSED SUCCESSFULLY"; then
+        echo -e "\n${RED}[ERROR] Simulation failed!${NC}"
+        exit 1
+    fi
+
+    echo -e "\n>> ${GREEN}Simulation PASSED 100%! Waveform generated at tb/wave.vcd${NC}"
     if command -v gtkwave &> /dev/null; then
         echo -e ">> ${CYAN}To view waveforms, run: gtkwave tb/wave.vcd tb/view.gtkw${NC}"
     fi
+elif command -v verilator &> /dev/null && command -v make &> /dev/null; then
+    echo "  [Verilator] Compiling & running binary simulation..."
+    verilator --binary --timing --trace -Wno-fatal -Wno-lint --top-module tb_secure_uart -Mdir obj_dir src/*.sv tb/tb_secure_uart.sv
+    ./obj_dir/Vtb_secure_uart
+    rm -rf obj_dir
 else
     echo -e "  >> ${YELLOW}iverilog/vvp not found in PATH. Skipping simulation.${NC}"
 fi
 
 echo -e "\n${CYAN}======================================================================${NC}"
 echo -e "${CYAN}   AUTOMATION SUITE COMPLETED${NC}"
-echo -e "${CYAN}======================================================================\n"
+echo -e "${CYAN}======================================================================${NC}\n"

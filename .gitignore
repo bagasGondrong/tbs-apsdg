@@ -4,6 +4,7 @@
 *.vvp
 *.out
 obj_dir/
+tb/obj/
 *.log
 *.syn
 *.rpt
@@ -23,7 +24,9 @@ __pycache__/
 *.fs
 *.sopcinfo
 *.qsf
+!fpga/*.qsf
 *.qpf
+output_files/
 *.sof
 *.pof
 *.summary

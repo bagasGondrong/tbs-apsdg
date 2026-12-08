@@ -56,7 +56,7 @@ module tb_secure_uart;
         forever #(CLK_PERIOD / 2.0) clk = ~clk;
     end
 
-    task automatic uart_send_byte(input logic [7:0] data);
+    task uart_send_byte(input logic [7:0] data);
         int bit_idx;
         begin
             rx = 1'b0;
@@ -70,7 +70,7 @@ module tb_secure_uart;
         end
     endtask
 
-    task automatic uart_recv_byte(output logic [7:0] data, input int timeout_clks = 500_000);
+    task uart_recv_byte(output logic [7:0] data, input int timeout_clks = 500_000);
         int count;
         int bit_idx;
         begin
@@ -94,7 +94,7 @@ module tb_secure_uart;
         end
     endtask
 
-    task automatic run_scenario(
+    task run_scenario(
         input int scenario_num,
         input string scenario_title,
         input int base_offset

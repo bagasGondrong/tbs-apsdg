@@ -11,9 +11,9 @@ Setiap anggota tim memiliki wilayah kerja repositori dan tanggung jawab spesifik
 
 | Anggota Tim | Peran | Wilayah Kerja (*Directory Scope*) | Tanggung Jawab Utama |
 |---|---|---|---|
-| **Alwi** | RTL & Architecture Lead | `src/` | Desain RTL SystemVerilog synthesizable dan portable, bebas latch dan tanpa primitif vendor (`present80_engine.sv`, `uart_rx.sv`, `uart_tx.sv`, `secure_uart_top.sv`). Mengunci spesifikasi I/O top-level dan format paket 17 byte, serta menyusun block diagram, state diagram FSM, dan tabel antarmuka modul (W12). |
-| **Aldi** | Verification & FPGA Integration Lead | `tb/`, `fpga/`, `README.md`, `.gitignore` | Python Golden Model, vektor uji, SystemVerilog self-checking testbench, skrip otomasi simulasi, serta implementasi FPGA (W12). |
-| **Bagas** | ASIC Implementation Lead | `librelane/`, `docs/` | Alur sintesis ASIC dan *physical design* menggunakan LibreLane / OpenLane, serta dokumentasi integrasi laporan akhir. |
+| **Alwi** | RTL & Architecture Lead | `src/`, `docs/` | Desain RTL SystemVerilog synthesizable dan portable, bebas latch dan tanpa primitif vendor (`present80_engine.sv`, `uart_rx.sv`, `uart_tx.sv`, `secure_uart_top.sv`). Mengunci spesifikasi I/O top-level dan format paket 17 byte, serta menyusun block diagram, state diagram FSM, dan tabel antarmuka modul (W12). |
+| **Aldi** | Verification & FPGA Integration Lead | `tb/`, `fpga/`, `README.md`, `.gitignore` | Python Golden Model, vektor uji, SystemVerilog self-checking testbench, skrip otomasi simulasi (W11), serta wrapper hardware FPGA, multi-board pin constraints, dan skrip pengujian UART real-time (W12). |
+| **Bagas** | ASIC Implementation Lead | `librelane/` | Alur sintesis ASIC dan *physical design* menggunakan LibreLane / OpenLane, serta dokumentasi integrasi ASIC laporan akhir. |
 
 ---
 
@@ -108,11 +108,17 @@ Tag adalah 32 bit teratas dari E(block2), dengan CTR block = {nonce, 32'h1} dan 
 tubes-apsisdig/
 ├── .gitignore               # Konfigurasi pengabaian file build, vcd, vvp, dan temporary
 ├── README.md                # Dokumentasi arsitektur, peran tim, dan panduan simulasi
-├── docs/                    # [Bagas] Laporan teknis dan diagram alur ASIC
+├── docs/                    # [Alwi] Diagram blok, datapath/control, FSM, dan tabel antarmuka
 │   └── .gitkeep
-├── fpga/                    # [Aldi] Constraint files (.cst / .xdc) dan integrasi FPGA (W12)
+├── fpga/                    # [Aldi] Implementasi Hardware FPGA & Pengujian Real-Time (W12)
+│   ├── fpga_wrapper.sv      # Top-level FPGA wrapper (2-FF sync, 10 ms debounce, 400 ms LED stretch, 1 Hz heartbeat)
+│   ├── basys3.xdc           # Pin constraints Digilent Basys 3 (Artix-7, 100 MHz)
+│   ├── arty_a7.xdc          # Pin constraints Digilent Arty A7-35T/100T (Artix-7, 100 MHz)
+│   ├── de10_lite.qsf        # Pin assignments Terasic DE10-Lite (MAX 10, 50 MHz)
+│   ├── host_uart_test.py    # Skrip pengujian real-time PC <-> FPGA via PySerial
+│   ├── README.md            # Panduan sintesis Vivado/Quartus & template tabel laporan W12
 │   └── .gitkeep
-├── librelane/               # [Bagas] Skrip dan konfigurasi alur LibreLane / OpenLane
+├── librelane/               # [Bagas] Skrip dan konfigurasi alur ASIC LibreLane / OpenLane
 │   └── .gitkeep
 ├── src/                     # [Alwi] RTL Source Code SystemVerilog (RTL & Architecture Lead)
 │   ├── present80_engine.sv  # Mesin cipher PRESENT-80 (31 ronde, iteratif)
@@ -155,13 +161,12 @@ Sistem verifikasi mencakup 4 skenario uji wajib yang dimodelkan pada `tb/gen_vec
 
 Semua perintah dijalankan dari **root repositori** (path `tb/test_vectors.hex` dan `tb/wave.vcd` bersifat relatif terhadap root).
 
-### 1. Membuat Vektor Uji
+### 1. Membuat & Memvalidasi Vektor Uji
 ```bash
+python tb/golden_model.py
 python tb/gen_vectors.py
 ```
-Perintah ini memvalidasi PRESENT-80 terhadap vektor uji resmi ISO/IEC 29192-2 lalu menulis ulang `tb/test_vectors.hex` sesuai format RTL (frame keluaran 17 byte, ACK `0xC1`).
-
-> Catatan: `tb/golden_model.py` masih memakai format lama (frame keluaran 13 byte, ACK `0x00`) dan akan menimpa `test_vectors.hex` dengan format tersebut. Sampai disesuaikan, gunakan `gen_vectors.py`.
+Kedua perintah memvalidasi PRESENT-80 terhadap 4 vektor uji resmi ISO/IEC 29192-2 Appendix I dan menghasilkan `tb/test_vectors.hex` (136 byte: 17 byte masukan + 17 byte keluaran per skenario, sinkron 100% dengan `src/secure_uart_top.sv`).
 
 ### 2. Menjalankan Simulasi Manual (Verilator)
 ```bash
@@ -181,3 +186,21 @@ Hasil yang benar: `ALL 4 TEST SCENARIOS PASSED SUCCESSFULLY!`.
 chmod +x tb/run_sim.sh
 ./tb/run_sim.sh
 ```
+
+---
+
+## 8. Implementasi & Pengujian Hardware FPGA (Deliverable W12)
+
+Seluruh berkas integrasi hardware FPGA untuk demo Minggu 12 tersedia di direktori `fpga/` (lihat panduan lengkap dan template tabel Bab VI di [`fpga/README.md`](fpga/README.md)):
+
+- **`fpga/fpga_wrapper.sv`:** Top-level synthesizable untuk board fisik yang meng-instantiate `secure_uart_top` pada domain clock tunggal (`BOARD_CLK_HZ`), dilengkapi *2-FF reset synchronizer* + *debouncer* ~10 ms (`RST_ACTIVE_LOW` dapat dikonfigurasi), *LED status pulse stretcher* 400 ms (`led_ack_o`, `led_err_auth_o`, `led_err_replay_o`), dan *heartbeat* ~1 Hz (`led_alive_o`).
+- **Multi-Board Constraints Siap Pakai:**
+  - `fpga/basys3.xdc`: Digilent Basys 3 (Artix-7 `XC7A35T`, clock 100 MHz `W5`, FTDI UART `B18`/`A18`, `btnC` `U18`, LED `U16`/`E19`/`U19`/`V19`).
+  - `fpga/arty_a7.xdc`: Digilent Arty A7-35T/100T (clock 100 MHz `E3`, FTDI UART `A9`/`D10`, `BTN0` `D9`, LED `H5`/`J5`/`T9`/`T10`).
+  - `fpga/de10_lite.qsf`: Terasic DE10-Lite (MAX 10 `10M50DAF484C7G`, clock 50 MHz `P11`, Arduino UART `AB5`/`AB6`, `KEY0` `B8`, LED `A8`/`A9`/`A10`/`B10`).
+- **`fpga/host_uart_test.py`:** Skrip Python berbasis `pyserial` untuk menguji 4 skenario keamanan langsung ke board FPGA lewat kabel USB-UART dan mencetak tabel latensi serta dump byte TX/RX:
+  ```bash
+  python fpga/host_uart_test.py --list-ports
+  python fpga/host_uart_test.py --port COM3 --baud 115200
+  python fpga/host_uart_test.py --self-test
+  ```
