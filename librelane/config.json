@@ -6,9 +6,16 @@
         "dir::../src/uart_rx.sv",
         "dir::../src/uart_tx.sv"
     ],
+    "VERILOG_INCLUDE_DIRS": [
+        "dir::../src"
+    ],
     "CLOCK_PORT": "clk",
     "CLOCK_PERIOD": 20.0,
     "RESET_PORT": "rst_n",
+
+    "VERILOG_DEFINES": [
+        "SYNTHESIS"
+    ],
 
     "FP_PIN_ORDER_CFG": "dir::pin_order.cfg",
     "FP_CORE_UTIL": 45,
