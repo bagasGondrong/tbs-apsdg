@@ -31,7 +31,18 @@ Seluruh berkas di direktori `librelane/` telah disinkronkan 100% dengan `src/sec
 
 ## 2. Cara Menjalankan Aliran RTL-to-GDSII
 
-### Opsi A: Menggunakan LibreLane CLI / Nix Shell (Linux / WSL2)
+### Opsi A: Google Colab (Zero-Install di Windows — Direkomendasikan)
+Gunakan notebook siap pakai [`run_librelane_colab.ipynb`](run_librelane_colab.ipynb) untuk menjalankan aliran lengkap Nix + LibreLane (`sky130A` & `gf180mcuD`) di cloud:
+1. Buka [Google Colab](https://colab.research.google.com/) lalu pilih **File $\rightarrow$ Upload notebook** dan unggah `librelane/run_librelane_colab.ipynb`.
+2. Klik **Runtime $\rightarrow$ Run all** (atau jalankan **Sel 1** s.d. **Sel 5** secara berurutan).
+   - *Sel 1* memasang Nix (`--no-daemon`) dan `librelane` dengan binary cache FOSSi.
+   - *Sel 2* mengkloning repositori tim dan memverifikasi `config.json` & `pin_order.cfg`.
+   - *Sel 3* mengeksekusi aliran penuh `sky130A` dan mengekstrak metrik Yosys/OpenSTA/OpenROAD/DRC/LVS.
+   - *Sel 4* menjalankan Cross-PDK `gf180mcuD` (opsional, set `RUN_GF180 = False` jika ingin dilewati).
+   - *Sel 5* mencetak tabel ringkasan W13 siap salin ke `docs/analisis_asic_dan_perbandingan.md` dan mengunduh otomatis `/content/hasil_librelane_w13.zip`.
+3. Ekstrak folder `results/` dari `hasil_librelane_w13.zip` ke dalam `librelane/results/` di komputer lokal Anda.
+
+### Opsi B: Menggunakan LibreLane CLI / Nix Shell (Linux / WSL2)
 ```bash
 cd librelane
 chmod +x run.sh
@@ -42,7 +53,7 @@ Jika hanya ingin menjalankan `sky130A` terlebih dahulu:
 SKIP_GF180=1 ./run.sh
 ```
 
-### Opsi B: Menggunakan Docker (Tanpa Instalasi Nix Lokal)
+### Opsi C: Menggunakan Docker (Tanpa Instalasi Nix Lokal)
 Pastikan Docker Desktop / Docker Engine berjalan, lalu jalankan dari root repositori atau folder `librelane/`:
 ```bash
 cd librelane
