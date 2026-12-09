@@ -1,67 +1,67 @@
-# Analisis Implementasi ASIC (LibreLane) & Perbandingan FPGA vs ASIC (Bab VI)
+# UART with PRESENT-80 Encryption (CTR + CBC-MAC) — Catatan Metrik ASIC LibreLane (W13)
 
-**Proyek:** UART with PRESENT-80 Encryption (CTR + CBC-MAC)  
+**Perancangan Sistem UART with PRESENT-80 Encryption Menggunakan Mode CTR dan CBC-MAC**  
 **Top Module:** `secure_uart_top` (`src/secure_uart_top.sv`)  
 **Target Clock:** 50 MHz ($T_{\text{clk}} = 20{,}0\text{ ns}$)  
-**Disusun untuk:** Checklist Laporan Akhir ACK3DAB3 (Slide 7, 11, dan 24)  
-**PIC ASIC:** Bagas | **PIC FPGA:** Aldi | **PIC RTL:** Alwi
+**PIC:** Bagas (*ASIC Physical Design & Signoff Lead*)
 
-> **Petunjuk Pengisian:** Jalankan `./run.sh` di folder `librelane/` untuk menghasilkan `librelane/results/sky130A/SUMMARY.txt` (serta `gf180mcuD` untuk cross-PDK), lalu salin nilai aktual ke kolom tabel di bawah ini. Untuk kolom FPGA, salin nilai dari laporan Utilization & Timing Summary Vivado/Quartus (`fpga/README.md`).
+> **Petunjuk Pengisian (W13):** Jalankan `./run.sh` di direktori `librelane/` untuk mengeksekusi aliran RTL-to-GDSII pada PDK `sky130A` dan `gf180mcuD`. Salin nilai aktual dari `librelane/results/<pdk>/SUMMARY.txt` dan `metrics.json` ke tabel pencatatan metrik W13 di bawah ini.
 
 ---
 
-## 1. Hasil Sintesis Logika (Yosys — `sky130A` vs `gf180mcuD`)
+## 1. Metrik Sintesis Logika (Yosys — W13)
 
-| Metrik Sintesis (Yosys) | PDK `sky130A` (130 nm) | PDK `gf180mcuD` (180 nm) | Keterangan |
+| Metrik Sintesis (Yosys) | PDK `sky130A` (130 nm) | PDK `gf180mcuD` (180 nm) | Sumber / Kunci Metrik |
 |---|---:|---:|---|
-| **Total Standard Cells** | `...` | `...` | Diambil dari `design__instance__count__stdcell` |
-| **Jumlah Flip-Flop (Sequential Cells)** | `...` | `...` | `dfxtp` / `dfrtp` (136-bit RX/TX, `last_nonce`, state PRESENT-80) |
+| **Total Standard Cells** | `...` | `...` | `design__instance__count__stdcell` |
+| **Jumlah Flip-Flop (Sequential Cells)** | `...` | `...` | `dfxtp` / `dfrtp` (buffer 136-bit, `last_nonce`, state PRESENT-80) |
 | **Jumlah Combinational Cells** | `...` | `...` | S-Box 4-bit paralel, P-Layer, FSM decode |
-| **Total Cell Area ($\mu\text{m}^2$)** | `...` | `...` | Diambil dari `design__instance__area__stdcell` |
-| **Gate Equivalent (GE)** | `... GE` | `... GE` | $\text{Total Area} / \text{Area NAND2X1}$ |
+| **Total Cell Area ($\mu\text{m}^2$)** | `...` | `...` | `design__instance__area__stdcell` |
+| **Gate Equivalent (GE)** | `... GE` | `... GE` | $\text{Total Cell Area} / \text{Area NAND2X1}$ |
 
 ---
 
-## 2. Analisis Timing Statis (OpenSTA — Post-PnR Signoff)
+## 2. Metrik Timing Statis Post-PnR (OpenSTA — W13)
 
-| Metrik Timing (OpenSTA) | PDK `sky130A` ($T_{\text{clk}} = 20{,}0\text{ ns}$) | PDK `gf180mcuD` ($T_{\text{clk}} = 25{,}0\text{ ns}$) | Status |
+| Metrik Timing (OpenSTA) | PDK `sky130A` ($T_{\text{clk}} = 20{,}0\text{ ns}$) | PDK `gf180mcuD` ($T_{\text{clk}} = 25{,}0\text{ ns}$) | Target Signoff |
 |---|---:|---:|---|
-| **Setup WNS (Worst Negative Slack)** | `+ ... ns` | `+ ... ns` | Target $\ge 0{,}0\text{ ns}$ |
-| **Setup TNS (Total Negative Slack)** | `0.00 ns` | `0.00 ns` | Target $= 0{,}0\text{ ns}$ |
-| **Hold WNS (Worst Hold Slack)** | `+ ... ns` | `+ ... ns` | Target $\ge 0{,}0\text{ ns}$ |
-| **Hold TNS (Total Hold Slack)** | `0.00 ns` | `0.00 ns` | Target $= 0{,}0\text{ ns}$ |
-| **Critical Path Delay ($T_{\text{crit}}$)** | `... ns` | `... ns` | Jalur kritis (umumnya di ronde SPN PRESENT-80) |
-| **Max Clock Frequency ($F_{\max}$)** | `... MHz` | `... MHz` | $F_{\max} = 1000 / (T_{\text{clk}} - \text{WNS}_{\text{setup}})$ |
+| **Setup WNS (Worst Negative Slack)** | `+ ... ns` | `+ ... ns` | $\ge 0{,}0\text{ ns}$ |
+| **Setup TNS (Total Negative Slack)** | `0.00 ns` | `0.00 ns` | $= 0{,}0\text{ ns}$ |
+| **Hold WNS (Worst Hold Slack)** | `+ ... ns` | `+ ... ns` | $\ge 0{,}0\text{ ns}$ |
+| **Hold TNS (Total Hold Slack)** | `0.00 ns` | `0.00 ns` | $= 0{,}0\text{ ns}$ |
+| **Critical Path Delay ($T_{\text{crit}}$)** | `... ns` | `... ns` | Dari laporan `*-openroad-stapostpnr` |
+| **Max Clock Frequency ($F_{\max}$)** | `... MHz` | `... MHz` | $F_{\max} = \dfrac{1000}{T_{\text{clk}} - \text{WNS}_{\text{setup}}}$ |
 
 ---
 
-## 3. Analisis Physical Design, Area, Daya (OpenROAD), & Signoff
+## 3. Metrik Floorplan, Daya (OpenROAD), & Signoff Fisik (DRC/LVS — W13)
 
-| Metrik Physical & Signoff | PDK `sky130A` | PDK `gf180mcuD` | Target Kelulusan |
+| Metrik Physical & Signoff | PDK `sky130A` | PDK `gf180mcuD` | Target Signoff |
 |---|---:|---:|---|
-| **Die Area ($\mu\text{m} \times \mu\text{m}$ / $\mu\text{m}^2$)** | `... x ...` | `... x ...` | Dari `design__die__bbox` |
-| **Core Area ($\mu\text{m} \times \mu\text{m}$ / $\mu\text{m}^2$)** | `... x ...` | `... x ...` | Dari `design__core__bbox` |
-| **Core Utilization (%)** | `... %` | `... %` | Target konfigurasi: ~45% (`sky130A`) |
+| **Die Area ($\mu\text{m} \times \mu\text{m}$)** | `... x ...` | `... x ...` | `design__die__bbox` |
+| **Core Area ($\mu\text{m} \times \mu\text{m}$)** | `... x ...` | `... x ...` | `design__core__bbox` |
+| **Core Utilization (%)** | `... %` | `... %` | `design__instance__utilization` |
 | **Internal Power (mW)** | `... mW` | `... mW` | `power__internal__total` |
 | **Switching Power (mW)** | `... mW` | `... mW` | `power__switching__total` |
 | **Leakage Power (mW / $\mu\text{W}$)** | `...` | `...` | `power__leakage__total` |
 | **Total Power (mW)** | `... mW` | `... mW` | `power__total` |
-| **Magic DRC Violations** | `0` | `0` | Wajib **0** |
-| **KLayout DRC Violations** | `0` | `0` | Wajib **0** |
-| **Netgen LVS Status** | `Clean (0 errors)` | `Clean (0 errors)` | Wajib **Clean** |
+| **Magic DRC Violations** | `0` | `0` | `magic__drc_error__count == 0` |
+| **KLayout DRC Violations** | `0` | `0` | `klayout__drc_error__count == 0` |
+| **Netgen LVS Status** | `Clean (0 errors)` | `Clean (0 errors)` | `netgen__lvs_error__count == 0` |
 
 ---
 
-## 4. Perbandingan Side-by-Side: Implementasi FPGA vs ASIC (Slide 24)
+## 4. Perbandingan Lintas PDK (SkyWater `sky130A` vs GlobalFoundries `gf180mcuD`)
 
-Seluruh angka berikut membandingkan **RTL yang sama persis** (`src/secure_uart_top.sv`) pada dua target fisik berbeda:
+Tabel ringkasan untuk membandingkan hasil eksekusi `./run.sh` pada dua node proses CMOS terbuka dengan **RTL yang sama persis** (`src/secure_uart_top.sv`):
 
-| Aspek Perbandingan | Target FPGA (Basys 3 / Arty A7 / DE10-Lite) | Target ASIC (`sky130A` 130 nm — LibreLane) | Analisis Singkat |
-|---|---|---|---|
-| **Top Module** | `fpga_wrapper` $\rightarrow$ `secure_uart_top` | `secure_uart_top` | Core kriptografi 100% identik |
-| **Teknologi / Arsitektur** | SRAM-based LUT + FF (28 nm Artix-7 / 55 nm MAX 10) | Standard-Cell CMOS 130 nm (`sky130_fd_sc_hd`) | FPGA berbasis LUT; ASIC berbasis *standard cell* |
-| **Kebutuhan Area / Resource** | `...` LUT, `...` FF, `0` BRAM, `0` DSP | `...` Standard Cells (`...` $\mu\text{m}^2$ Die) | Desain iteratif PRESENT-80 sangat hemat area |
-| **Frekuensi Target ($f_{\text{clk}}$)** | 50 MHz / 100 MHz | 50 MHz (`20.0 ns`) | Memenuhi kebutuhan UART 115.200 bps |
-| **Max Frequency ($F_{\max}$)** | `... MHz` (Vivado/Quartus) | `... MHz` (OpenSTA Post-PnR) | Evaluasi *critical path* pada *sBoxLayer + pLayer* |
-| **Estimasi Konsumsi Daya** | `... mW` (Dynamic + Static) | `... mW` (Internal + Switching + Leakage) | ASIC unggul jauh pada efisiensi daya statis/dinamis |
-| **Waktu Turnaround & Biaya** | Hitungan menit (Reconfigurable bitstream) | Siklus *tape-out* GDSII (Signoff DRC/LVS) | FPGA ideal untuk *prototyping*; ASIC untuk produksi massal |
+| Parameter Perbandingan Lintas PDK | SkyWater `sky130A` (130 nm) | GlobalFoundries `gf180mcuD` (180 nm) | Selisih / Rasio & Observasi |
+|---|---:|---:|---|
+| **Target Clock Period ($T_{\text{clk}}$)** | `20.0 ns` (50 MHz) | `25.0 ns` (40 MHz) | `config.json` override per PDK |
+| **Target Core Utilization (`FP_CORE_UTIL`)** | `45%` | `40%` | Disesuaikan kepadatan routing metal |
+| **Total Standard Cells** | `...` | `...` | Perbandingan jumlah cell hasil Yosys |
+| **Total Die Area ($\mu\text{m}^2$)** | `...` | `...` | Skalabilitas geometri 130 nm vs 180 nm |
+| **Setup WNS / $F_{\max}$ (MHz)** | `... ns` / `... MHz` | `... ns` / `... MHz` | Kecepatan switching standard cell |
+| **Total Power (mW)** | `... mW` | `... mW` | Pengaruh tegangan & kapasitansi gerbang |
+| **Signoff (Magic DRC / KLayout DRC / LVS)** | `0 / 0 / Clean` | `0 / 0 / Clean` | Validasi portabilitas lintas PDK |
+| **Lokasi Artefak GDSII** | `librelane/results/sky130A/gds/` | `librelane/results/gf180mcuD/gds/` | Dihasilkan otomatis oleh `./run.sh` |

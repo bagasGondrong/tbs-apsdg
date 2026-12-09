@@ -1,6 +1,6 @@
-# Panduan Aliran ASIC RTL-to-GDSII dengan LibreLane (Deliverable W13)
+# UART with PRESENT-80 Encryption (CTR + CBC-MAC) — Aliran ASIC LibreLane (W13)
 
-**Proyek:** UART with PRESENT-80 Encryption (CTR + CBC-MAC)  
+**Perancangan Sistem UART with PRESENT-80 Encryption Menggunakan Mode CTR dan CBC-MAC**  
 **Top Module:** `secure_uart_top` (`src/secure_uart_top.sv`)  
 **Clock Target:** 50 MHz (`CLOCK_PERIOD = 20.0 ns`)  
 **PIC:** Bagas (*ASIC Physical Design & Signoff Lead*)

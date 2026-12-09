@@ -1,5 +1,6 @@
 # UART with PRESENT-80 Encryption (CTR + CBC-MAC)
 
+**Perancangan Sistem UART with PRESENT-80 Encryption Menggunakan Mode CTR dan CBC-MAC**  
 **Tugas Besar Aplikasi Sistem Digital (ACK3DAB3)**  
 **Repositori Resmi:** [https://github.com/bagasGondrong/tbs-apsdg](https://github.com/bagasGondrong/tbs-apsdg)
 
