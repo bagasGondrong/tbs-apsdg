@@ -11,7 +11,6 @@
     ],
     "CLOCK_PORT": "clk",
     "CLOCK_PERIOD": 20.0,
-    "RESET_PORT": "rst_n",
 
     "VERILOG_DEFINES": [
         "SYNTHESIS"

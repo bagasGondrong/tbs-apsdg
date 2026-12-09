@@ -11,9 +11,14 @@ Setiap anggota tim memiliki wilayah kerja repositori dan tanggung jawab spesifik
 
 | Anggota Tim | Peran | Wilayah Kerja (*Directory Scope*) | Tanggung Jawab Utama |
 |---|---|---|---|
-| **Alwi** | RTL & Architecture Lead | `src/`, `docs/` | Desain RTL SystemVerilog synthesizable dan portable, bebas latch dan tanpa primitif vendor (`present80_engine.sv`, `uart_rx.sv`, `uart_tx.sv`, `secure_uart_top.sv`). Mengunci spesifikasi I/O top-level dan format paket 17 byte, serta menyusun block diagram, state diagram FSM, dan tabel antarmuka modul (W12). |
-| **Aldi** | Verification & FPGA Integration Lead | `tb/`, `fpga/`, `README.md`, `.gitignore` | Python Golden Model, vektor uji, SystemVerilog self-checking testbench, skrip otomasi simulasi (W11), serta wrapper hardware FPGA, multi-board pin constraints, dan skrip pengujian UART real-time (W12). |
-| **Bagas** | ASIC Implementation Lead | `librelane/` | Alur sintesis ASIC dan *physical design* menggunakan LibreLane / OpenLane, serta dokumentasi integrasi ASIC laporan akhir. |
+| **Alwi** | RTL & Architecture Lead | `src/`, `docs/` (diagram) | Desain RTL SystemVerilog synthesizable dan portable, bebas latch dan tanpa primitif vendor (`present80_engine.sv`, `uart_rx.sv`, `uart_tx.sv`, `secure_uart_top.sv`). Mengunci spesifikasi I/O top-level dan format paket 17 byte, serta menyusun block diagram, state diagram FSM, dan tabel antarmuka modul. |
+| **Aldi** | Verification & FPGA Integration Lead | `tb/`, `fpga/`, `README.md`, `.gitignore` | Python Golden Model, vektor uji, SystemVerilog self-checking testbench (7 skenario termasuk *full FSM coverage*), skrip otomasi simulasi (W11), serta wrapper hardware FPGA, multi-board pin constraints, dan skrip pengujian UART real-time (W12). |
+| **Bagas** | ASIC Physical Design & Signoff Lead | `librelane/`, `docs/analisis_asic_dan_perbandingan.md` | Konfigurasi & otomasi aliran RTL-to-GDSII LibreLane (`sky130A` & `gf180mcuD`), IO pin placement, signoff DRC/LVS, serta analisis & perbandingan FPGA vs ASIC untuk Bab VI (W13). |
+
+### Checklist Status Sinkronisasi Deliverable (W11 – W13)
+- [x] **W11 (Verification — Aldi):** Golden Model ISO/IEC 29192-2, `test_vectors.hex` (136B), self-checking testbench 7 skenario (*100% FSM state coverage*), `run_sim.ps1` & `run_sim.sh` (Verilator lint-clean + Icarus Verilog PASS).
+- [x] **W12 (RTL, Diagram & FPGA — Alwi & Aldi):** RTL portable `src/*.sv` + diagram `docs/*.svg/*.png` terkunci; `fpga_wrapper.sv` (lint-clean), `basys3.xdc`, `arty_a7.xdc`, `de10_lite.qsf`, `host_uart_test.py`, dan `fpga/README.md` siap demo.
+- [x] **W13 (ASIC LibreLane — Bagas):** `librelane/config.json` (20.0 ns / 50 MHz), `librelane/pin_order.cfg` (9/9 port sinkron), `librelane/run.sh` (auto-collect GDS & signoff summary), `librelane/README.md`, dan template `docs/analisis_asic_dan_perbandingan.md` siap dieksekusi (*zero-config-edit*).
 
 ---
 
@@ -108,7 +113,8 @@ Tag adalah 32 bit teratas dari E(block2), dengan CTR block = {nonce, 32'h1} dan 
 tubes-apsisdig/
 ├── .gitignore               # Konfigurasi pengabaian file build, vcd, vvp, dan temporary
 ├── README.md                # Dokumentasi arsitektur, peran tim, dan panduan simulasi
-├── docs/                    # [Alwi] Diagram blok, datapath/control, FSM, dan tabel antarmuka
+├── docs/                    # [Alwi & Bagas] Diagram arsitektur RTL & template analisis ASIC Bab VI
+│   ├── analisis_asic_dan_perbandingan.md
 │   └── .gitkeep
 ├── fpga/                    # [Aldi] Implementasi Hardware FPGA & Pengujian Real-Time (W12)
 │   ├── fpga_wrapper.sv      # Top-level FPGA wrapper (2-FF sync, 10 ms debounce, 400 ms LED stretch, 1 Hz heartbeat)
@@ -118,7 +124,11 @@ tubes-apsisdig/
 │   ├── host_uart_test.py    # Skrip pengujian real-time PC <-> FPGA via PySerial
 │   ├── README.md            # Panduan sintesis Vivado/Quartus & template tabel laporan W12
 │   └── .gitkeep
-├── librelane/               # [Bagas] Skrip dan konfigurasi alur ASIC LibreLane / OpenLane
+├── librelane/               # [Bagas] Aliran ASIC RTL-to-GDSII LibreLane (W13)
+│   ├── config.json          # Konfigurasi LibreLane (secure_uart_top, 20.0 ns, sky130A & gf180mcuD)
+│   ├── pin_order.cfg        # IO pin placement (seluruh 9 port secure_uart_top)
+│   ├── run.sh               # Runner otomatis (CLI/Docker) + kolektor log & GDS signoff
+│   ├── README.md            # Panduan eksekusi LibreLane, baca log Yosys/OpenSTA, & KLayout
 │   └── .gitkeep
 ├── src/                     # [Alwi] RTL Source Code SystemVerilog (RTL & Architecture Lead)
 │   ├── present80_engine.sv  # Mesin cipher PRESENT-80 (31 ronde, iteratif)
@@ -140,7 +150,7 @@ tubes-apsisdig/
 
 ## 6. Skenario Uji Verifikasi
 
-Sistem verifikasi mencakup 4 skenario uji wajib yang dimodelkan pada `tb/gen_vectors.py` (dan `tb/golden_model.py`) serta disimpan di `tb/test_vectors.hex`. Tiap skenario berisi 17 byte masukan dan 17 byte keluaran yang diharapkan:
+Sistem verifikasi mencakup 7 skenario uji di `tb/tb_secure_uart.sv` (4 skenario vektor kripto dari `tb/gen_vectors.py` / `tb/golden_model.py` + 3 skenario uji kontrol FSM):
 
 1. **Skenario 1 - Normal Encrypt + Generate MAC (Valid $\rightarrow$ respons `0xA2`):**
    - Perintah `0xA1`, Nonce = 1, Plaintext = `0x0123456789ABCDEF`.
@@ -154,6 +164,12 @@ Sistem verifikasi mencakup 4 skenario uji wajib yang dimodelkan pada `tb/gen_vec
 4. **Skenario 4 - Replay Attack (Pengiriman Ulang Nonce Lama $\rightarrow$ ERR_REPLAY `0xE2`):**
    - Paket valid dengan Nonce = 1 dikirim ulang saat nonce terakhir yang diterima sudah bernilai 2 (tag tetap valid, karena RTL memeriksa tag sebelum nonce).
    - Proteksi Replay mendeteksi $Nonce \le last\_nonce$. Status keluar `ERR_REPLAY (0xE2)`, 16 byte sisanya bernilai nol.
+5. **Skenario 5 - Unknown Header (`0xFF` $\rightarrow$ ERR_HDR `0xE3`):**
+   - Memverifikasi cabang `default` pada state `S_DECODE` dan sinyal `led_err_hdr`.
+6. **Skenario 6 - Inter-Byte Timeout Recovery (`S_RX`):**
+   - Mengirim frame parsial 3 byte lalu diam $> 20 \times \text{CLKS\_PER\_BIT}$ untuk memastikan `S_RX` membuang frame macet dan pulih menerima frame valid berikutnya.
+7. **Skenario 7 - Active-Low Reset (`rst_n`) & Nonce Clearing:**
+   - Memverifikasi reset asinkron membersihkan seluruh LED status, status `busy_o`, dan mengembalikan `last_nonce` ke `0`.
 
 ---
 
@@ -203,4 +219,19 @@ Seluruh berkas integrasi hardware FPGA untuk demo Minggu 12 tersedia di direktor
   python fpga/host_uart_test.py --list-ports
   python fpga/host_uart_test.py --port COM3 --baud 115200
   python fpga/host_uart_test.py --self-test
+  ```
+
+---
+
+## 9. Implementasi ASIC RTL-to-GDSII dengan LibreLane (Deliverable W13)
+
+Aliran physical design ASIC menggunakan RTL yang **sama persis** dari `src/*.sv` tanpa modifikasi khusus ASIC (lihat panduan lengkap di [`librelane/README.md`](librelane/README.md) dan template laporan di [`docs/analisis_asic_dan_perbandingan.md`](docs/analisis_asic_dan_perbandingan.md)):
+
+- **`librelane/config.json`:** `DESIGN_NAME = "secure_uart_top"`, `CLOCK_PORT = "clk"`, `CLOCK_PERIOD = 20.0` (50 MHz), target PDK `sky130A` dan `gf180mcuD`, serta signoff DRC/LVS aktif.
+- **`librelane/pin_order.cfg`:** Memetakan seluruh 9 port top-level `secure_uart_top` (`clk`, `rst_n`, `uart_rx_i`, `uart_tx_o`, `busy_o`, `led_ack`, `led_err_auth`, `led_err_replay`, `led_err_hdr`).
+- **Menjalankan Aliran ASIC:**
+  ```bash
+  cd librelane
+  chmod +x run.sh
+  ./run.sh
   ```

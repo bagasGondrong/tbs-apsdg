@@ -5,6 +5,9 @@
 //  - Input frame 17 B, output frame 17 B, 34 B per scenario in tb/test_vectors.hex
 //  - Scenarios: 1) Encrypt+MAC  2) Decrypt+Verify (ACK 0xC1)
 //               3) Tampering (ERR_AUTH 0xE1)  4) Replay (ERR_REPLAY 0xE2)
+//               5) Unknown Header (ERR_HDR 0xE3)
+//               6) Inter-Byte Timeout Recovery in S_RX
+//               7) Active-Low Reset (rst_n) State & Nonce Clearing
 // Run from repo root (paths are tb/test_vectors.hex and tb/wave.vcd).
 // Author: Aldi (Verification & FPGA Integration Lead), updated for RTL v2
 // =============================================================================
@@ -186,6 +189,114 @@ module tb_secure_uart;
         run_scenario(3, "Tampering, 1 bit CT flipped (Expects ERR_AUTH 0xE1)", 2*SCEN_LEN);
         run_scenario(4, "Replay, old nonce (Expects ERR_REPLAY 0xE2)",       3*SCEN_LEN);
 
+        // -----------------------------------------------------------------
+        // Scenario 5: Unknown Header (0xFF -> ERR_HDR 0xE3, led_err_hdr=1)
+        // -----------------------------------------------------------------
+        begin
+            logic [7:0] hdr_rx [0:FRAME_LEN-1];
+            bit sc5_ok;
+            int j;
+            sc5_ok = 1'b1;
+            $display("----------------------------------------------------------------------");
+            $display("Running Scenario 5: Unknown Header 0xFF (Expects ERR_HDR 0xE3)");
+            $display("----------------------------------------------------------------------");
+            uart_send_byte(8'hFF);
+            for (j = 1; j < FRAME_LEN; j = j + 1) uart_send_byte(8'h00);
+            for (j = 0; j < FRAME_LEN; j = j + 1) uart_recv_byte(hdr_rx[j]);
+            if (hdr_rx[0] !== 8'hE3) sc5_ok = 1'b0;
+            for (j = 1; j < FRAME_LEN; j = j + 1) begin
+                if (hdr_rx[j] !== 8'h00) sc5_ok = 1'b0;
+            end
+            if (status_err_hdr !== 1'b1 || status_ack !== 1'b0 ||
+                status_err_auth !== 1'b0 || status_err_replay !== 1'b0) begin
+                $display("  [MISMATCH] Status flags: ack=%b auth=%b replay=%b hdr=%b",
+                         status_ack, status_err_auth, status_err_replay, status_err_hdr);
+                sc5_ok = 1'b0;
+            end
+            if (sc5_ok) begin
+                $display("  >> [PASS] Scenario 5: Unknown Header 0xFF -> ERR_HDR (0xE3)");
+                pass_count = pass_count + 1;
+            end else begin
+                $display("  >> [FAIL] Scenario 5: Unknown Header 0xFF");
+                fail_count = fail_count + 1;
+            end
+            repeat (2000) @(posedge clk);
+        end
+
+        // -----------------------------------------------------------------
+        // Scenario 6: Inter-Byte Timeout Recovery in S_RX
+        // -----------------------------------------------------------------
+        begin
+            logic [7:0] to_rx [0:FRAME_LEN-1];
+            bit sc6_ok;
+            int j;
+            sc6_ok = 1'b1;
+            $display("----------------------------------------------------------------------");
+            $display("Running Scenario 6: Inter-Byte Timeout Recovery (Partial Frame Drop)");
+            $display("----------------------------------------------------------------------");
+            // Send only 3 bytes of a partial frame, then stall > TIMEOUT_CLKS (20*CLKS_PER_BIT)
+            uart_send_byte(8'hA1);
+            uart_send_byte(8'h00);
+            uart_send_byte(8'h00);
+            repeat (CLKS_PER_BIT * 22) @(posedge clk);
+            if (dut_busy !== 1'b0) begin
+                $display("  [MISMATCH] DUT remained busy after inter-byte timeout!");
+                sc6_ok = 1'b0;
+            end
+            // Send full Scenario 1 frame immediately after timeout; must succeed cleanly
+            for (j = 0; j < FRAME_LEN; j = j + 1) uart_send_byte(test_mem[j]);
+            for (j = 0; j < FRAME_LEN; j = j + 1) uart_recv_byte(to_rx[j]);
+            for (j = 0; j < FRAME_LEN; j = j + 1) begin
+                if (to_rx[j] !== test_mem[FRAME_LEN + j]) sc6_ok = 1'b0;
+            end
+            if (sc6_ok) begin
+                $display("  >> [PASS] Scenario 6: Partial frame dropped & recovered cleanly");
+                pass_count = pass_count + 1;
+            end else begin
+                $display("  >> [FAIL] Scenario 6: Inter-Byte Timeout Recovery");
+                fail_count = fail_count + 1;
+            end
+            repeat (2000) @(posedge clk);
+        end
+
+        // -----------------------------------------------------------------
+        // Scenario 7: Active-Low Reset (rst_n) Clears LEDs & Replay Nonce
+        // -----------------------------------------------------------------
+        begin
+            logic [7:0] rst_rx [0:FRAME_LEN-1];
+            bit sc7_ok;
+            int j;
+            sc7_ok = 1'b1;
+            $display("----------------------------------------------------------------------");
+            $display("Running Scenario 7: Active-Low Reset (rst_n) & Nonce Reset Check");
+            $display("----------------------------------------------------------------------");
+            rst_n = 1'b0;
+            repeat (20) @(posedge clk);
+            if (status_ack !== 1'b0 || status_err_auth !== 1'b0 ||
+                status_err_replay !== 1'b0 || status_err_hdr !== 1'b0 || dut_busy !== 1'b0) begin
+                $display("  [MISMATCH] Outputs not cleared during rst_n=0!");
+                sc7_ok = 1'b0;
+            end
+            rst_n = 1'b1;
+            repeat (100) @(posedge clk);
+            // Send Nonce=1 decrypt packet (from Scenario 4) -> must now ACK (0xC1) since last_nonce=0
+            for (j = 0; j < FRAME_LEN; j = j + 1) uart_send_byte(test_mem[3*SCEN_LEN + j]);
+            for (j = 0; j < FRAME_LEN; j = j + 1) uart_recv_byte(rst_rx[j]);
+            if (rst_rx[0] !== 8'hC1 || status_ack !== 1'b1) begin
+                $display("  [MISMATCH] Expected ACK 0xC1 after reset, got 0x%02X (ack=%b)",
+                         rst_rx[0], status_ack);
+                sc7_ok = 1'b0;
+            end
+            if (sc7_ok) begin
+                $display("  >> [PASS] Scenario 7: Active-Low Reset cleared state & replay nonce");
+                pass_count = pass_count + 1;
+            end else begin
+                $display("  >> [FAIL] Scenario 7: Active-Low Reset Check");
+                fail_count = fail_count + 1;
+            end
+            repeat (2000) @(posedge clk);
+        end
+
         $display("\n======================================================================");
         $display("   VERIFICATION SUMMARY");
         $display("======================================================================");
@@ -193,8 +304,8 @@ module tb_secure_uart;
         $display("   Passed                 : %0d", pass_count);
         $display("   Failed                 : %0d", fail_count);
         $display("----------------------------------------------------------------------");
-        if (fail_count == 0 && pass_count == 4)
-            $display("   RESULT: >>> ALL 4 TEST SCENARIOS PASSED SUCCESSFULLY! <<<");
+        if (fail_count == 0 && pass_count == 7)
+            $display("   RESULT: >>> ALL 7 TEST SCENARIOS PASSED SUCCESSFULLY! <<<");
         else
             $display("   RESULT: >>> TESTBENCH FAILED WITH %0d ERRORS! <<<", fail_count);
         $display("======================================================================\n");

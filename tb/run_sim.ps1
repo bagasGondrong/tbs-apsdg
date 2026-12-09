@@ -151,7 +151,7 @@ if ($toolStatus["iverilog"] -and $toolStatus["vvp"]) {
     $vvpExit = $LASTEXITCODE
     $simOutput | ForEach-Object { Write-Host "$_" }
 
-    if ($vvpExit -ne 0 -or ($simOutput -join "`n") -notmatch "ALL 4 TEST SCENARIOS PASSED SUCCESSFULLY") {
+    if ($vvpExit -ne 0 -or ($simOutput -join "`n") -notmatch "TEST SCENARIOS PASSED SUCCESSFULLY") {
         Write-Host "`n[ERROR] Simulation failed or did not pass all scenarios!" -ForegroundColor Red
         exit 1
     }

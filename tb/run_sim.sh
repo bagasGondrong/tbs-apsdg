@@ -113,7 +113,7 @@ if command -v iverilog &> /dev/null && command -v vvp &> /dev/null; then
     SIM_OUT=$(vvp tb/sim.vvp)
     echo "$SIM_OUT"
 
-    if ! echo "$SIM_OUT" | grep -q "ALL 4 TEST SCENARIOS PASSED SUCCESSFULLY"; then
+    if ! echo "$SIM_OUT" | grep -q "TEST SCENARIOS PASSED SUCCESSFULLY"; then
         echo -e "\n${RED}[ERROR] Simulation failed!${NC}"
         exit 1
     fi

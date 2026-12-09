@@ -27,6 +27,7 @@ __pycache__/
 !fpga/*.qsf
 *.qpf
 output_files/
+librelane/runs/
 *.sof
 *.pof
 *.summary
