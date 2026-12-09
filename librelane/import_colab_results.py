@@ -171,6 +171,15 @@ def parse_pdk_metrics(pdk: str, results_dir: Path, clk_ns: float) -> dict:
     magic_drc = m.get("magic__drc_error__count")
     klayout_drc = m.get("klayout__drc_error__count")
     lvs_err = m.get("netgen__lvs_error__count")
+    if lvs_err is None:
+        lvs_rpt = pdk_dir / "reports" / "lvs.netgen.rpt"
+        if lvs_rpt.exists():
+            lvs_txt = lvs_rpt.read_text(encoding="utf-8", errors="ignore")
+            if "Circuits match uniquely." in lvs_txt:
+                lvs_err = 0
+
+    util_raw = m.get("design__instance__utilization")
+    util_pct = (float(util_raw) * 100.0) if (util_raw is not None and float(util_raw) <= 1.0) else util_raw
 
     lvs_str = "`Clean (0 errors)`" if lvs_err == 0 else (f"`{lvs_err} errors`" if lvs_err is not None else "`...`")
     signoff_str = (
@@ -195,7 +204,7 @@ def parse_pdk_metrics(pdk: str, results_dir: Path, clk_ns: float) -> dict:
         "die_wh": _fmt_bbox_wh(m.get("design__die__bbox")),
         "die_area": _fmt_bbox_area(m.get("design__die__bbox")),
         "core_wh": _fmt_bbox_wh(m.get("design__core__bbox")),
-        "util": _fmt_num(m.get("design__instance__utilization"), 2, "%"),
+        "util": _fmt_num(util_pct, 2, "%"),
         "pwr_int": _fmt_power_mw(m.get("power__internal__total")),
         "pwr_sw": _fmt_power_mw(m.get("power__switching__total")),
         "pwr_leak": _fmt_power_mw(m.get("power__leakage__total")),
