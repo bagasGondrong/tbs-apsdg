@@ -27,6 +27,7 @@ set_global_assignment -name SYSTEMVERILOG_FILE ../src/uart_rx.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../src/uart_tx.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../src/secure_uart_top.sv
 set_global_assignment -name SYSTEMVERILOG_FILE fpga_wrapper.sv
+set_global_assignment -name SDC_FILE de10_lite.sdc
 
 # ------------------------------------------------------------------------------
 # 50 MHz System Clock (MAX10_CLK1_50 -> PIN_P11)
@@ -70,3 +71,5 @@ set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to led_err_replay_o
 
 set_location_assignment PIN_B10 -to led_alive_o
 set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to led_alive_o
+
+set_global_assignment -name LAST_QUARTUS_VERSION "25.1std.0 Lite Edition"
