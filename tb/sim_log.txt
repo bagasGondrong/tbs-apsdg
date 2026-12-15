@@ -1,0 +1,162 @@
+
+======================================================================
+   SECURE UART (PRESENT-80 CTR + CBC-MAC) VERIFICATION SUITE
+   Role: Aldi (Verification & FPGA Integration Lead)
+======================================================================
+
+[1/4] Checking EDA & Development Tools Availability...
+  [OK]       python     : FOUND (C:\Users\pf3sg\AppData\Local\Python\bin\python.exe)
+  [OK]       iverilog   : FOUND (C:\msys64\ucrt64\bin\iverilog.exe)
+  [OK]       vvp        : FOUND (C:\msys64\ucrt64\bin\vvp.exe)
+  [OK]       gtkwave    : FOUND (C:\msys64\ucrt64\bin\gtkwave.exe)
+  [OK]       verilator  : FOUND (C:\msys64\ucrt64\bin\verilator_bin.exe)
+
+[2/4] Generating & Validating Test Vectors (ISO/IEC 29192-2 & 17B Protocol)...
+
+######################################################################
+# PRESENT-80 GOLDEN MODEL & SECURE UART VERIFICATION ENVIRONMENT
+######################################################################
+======================================================================
+1. RUNNING PRESENT-80 ISO/IEC 29192-2 OFFICIAL TEST VECTORS:
+======================================================================
+  Test 1: PT=0x0000000000000000 Key=0x00000000000000000000
+          Expected CT=0x5579C1387B228445
+          Computed CT=0x5579C1387B228445 -> [PASS]
+  Test 2: PT=0xFFFFFFFFFFFFFFFF Key=0x00000000000000000000
+          Expected CT=0xA112FFC72F68417B
+          Computed CT=0xA112FFC72F68417B -> [PASS]
+  Test 3: PT=0x0000000000000000 Key=0xFFFFFFFFFFFFFFFFFFFF
+          Expected CT=0xE72C46C0F5945049
+          Computed CT=0xE72C46C0F5945049 -> [PASS]
+  Test 4: PT=0xFFFFFFFFFFFFFFFF Key=0xFFFFFFFFFFFFFFFFFFFF
+          Expected CT=0x3333DCD3213210D2
+          Computed CT=0x3333DCD3213210D2 -> [PASS]
+----------------------------------------------------------------------
+  >> ALL ISO/IEC 29192-2 OFFICIAL TEST VECTORS PASSED!
+======================================================================
+
+======================================================================
+2. GENERATING 4 SECURE UART PROTOCOL SCENARIOS (17B IN / 17B OUT):
+======================================================================
+
+[1] Scenario 1: Normal Encrypt + Generate MAC
+    Info        : Encrypt command (0xA1) with Nonce=1. Expects 0xA2 packet with CT and CBC-MAC.
+    Input  (17B): A1 00 00 00 01 01 23 45 67 89 AB CD EF 00 00 00 00
+    Output (17B): A2 00 00 00 01 6C 82 58 90 9A E3 F3 B6 35 AA B8 1C
+    Parsed Resp : Rsp=ENC_OK (0xA2), Nonce=0x00000001, Data=0x6C8258909AE3F3B6, Tag=0x35AAB81C
+
+[2] Scenario 2: Normal Decrypt + Verify MAC
+    Info        : Decrypt command (0xA2) with fresh Nonce=2 & valid MAC. Expects ACK (0xC1) & PT.
+    Input  (17B): A2 00 00 00 02 83 EB 0D D9 4C 50 9B 20 81 74 E6 0F
+    Output (17B): C1 00 00 00 02 01 23 45 67 89 AB CD EF 00 00 00 00
+    Parsed Resp : Rsp=ACK (0xC1), Nonce=0x00000002, Data=0x0123456789ABCDEF, Tag=0x00000000
+
+[3] Scenario 3: Tampering Attack (1-Bit Ciphertext Flip)
+    Info        : Decrypt command (0xA2) with Nonce=3 & 1-bit flipped CT. Expects ERR_AUTH (0xE1).
+    Input  (17B): A2 00 00 00 03 65 16 84 22 E2 15 83 AD 5A 9C 7E 86
+    Output (17B): E1 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+    Parsed Resp : Rsp=ERR_AUTH (0xE1), Nonce=0x00000000, Data=0x0000000000000000, Tag=0x00000000
+
+[4] Scenario 4: Replay Attack (Stale Nonce)
+    Info        : Valid packet with old Nonce=1 resent when last_nonce=2. Expects ERR_REPLAY (0xE2).
+    Input  (17B): A2 00 00 00 01 6C 82 58 90 9A E3 F3 B6 35 AA B8 1C
+    Output (17B): E2 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+    Parsed Resp : Rsp=ERR_REPLAY (0xE2), Nonce=0x00000000, Data=0x0000000000000000, Tag=0x00000000
+
+======================================================================
+3. TEST VECTORS (136 BYTES) WRITTEN TO: E:\tubes apsisdig\tb\test_vectors.hex
+======================================================================
+
+PRESENT-80 ISO/IEC 29192-2 vectors: OK
+wrote E:\tubes apsisdig\tb\test_vectors.hex 136 bytes
+
+[3/4] Checking RTL Source Files in 'src/'...
+  Found 4 SystemVerilog file(s) in 'src/':
+    - present80_engine.sv
+    - secure_uart_top.sv
+    - uart_rx.sv
+    - uart_tx.sv
+
+[4/4] Running Linting and Simulation...
+  [Verilator] Running lint check on src/*.sv (top: secure_uart_top)...
+- V e r i l a t i o n   R e p o r t: Verilator 5.050 2026-07-01 rev vUNKNOWN-built20260702
+- Verilator: Built from 0.118 MB sources in 5 modules, into 0.077 MB in 3 C++ files needing 0.000 MB
+- Verilator: Walltime 0.096 s (elab=0.003, cvt=0.017, bld=0.000); cpu 0.000 s on 1 threads; allocated 16.457 MB
+  >> Verilator Lint (src): PASSED (0 warnings, 0 errors)
+  [Verilator] Running lint check on fpga/fpga_wrapper.sv...
+- V e r i l a t i o n   R e p o r t: Verilator 5.050 2026-07-01 rev vUNKNOWN-built20260702
+- Verilator: Built from 0.155 MB sources in 6 modules, into 0.091 MB in 3 C++ files needing 0.000 MB
+- Verilator: Walltime 0.055 s (elab=0.004, cvt=0.016, bld=0.000); cpu 0.000 s on 1 threads; allocated 17.027 MB
+  >> Verilator Lint (fpga_wrapper): PASSED (0 warnings, 0 errors)
+  [Icarus Verilog] Compiling RTL + tb/tb_secure_uart.sv (-g2012)...
+  [VVP] Running self-checking testbench tb/sim.vvp...
+VCD info: dumpfile tb/wave.vcd opened for output.
+
+======================================================================
+   STARTING SECURE UART VERIFICATION
+   Clock: 50 MHz, Baud Rate: 115200, Clks/Bit: 434
+======================================================================
+----------------------------------------------------------------------
+Running Scenario 1: Normal Encrypt + MAC (Expects A2 response)
+----------------------------------------------------------------------
+  Transmitting Input Frame (17B): a1 00 00 00 01 01 23 45 67 89 ab cd ef 00 00 00 00 
+  Receiving 17-Byte Response from DUT...
+  Expected Output (17B)         : a2 00 00 00 01 6c 82 58 90 9a e3 f3 b6 35 aa b8 1c 
+  Actual Output   (17B)         : a2 00 00 00 01 6c 82 58 90 9a e3 f3 b6 35 aa b8 1c 
+  >> [PASS] Scenario 1: Normal Encrypt + MAC (Expects A2 response)
+----------------------------------------------------------------------
+Running Scenario 2: Normal Decrypt + Verify (Expects ACK 0xC1)
+----------------------------------------------------------------------
+  Transmitting Input Frame (17B): a2 00 00 00 02 83 eb 0d d9 4c 50 9b 20 81 74 e6 0f 
+  Receiving 17-Byte Response from DUT...
+  Expected Output (17B)         : c1 00 00 00 02 01 23 45 67 89 ab cd ef 00 00 00 00 
+  Actual Output   (17B)         : c1 00 00 00 02 01 23 45 67 89 ab cd ef 00 00 00 00 
+  >> [PASS] Scenario 2: Normal Decrypt + Verify (Expects ACK 0xC1)
+----------------------------------------------------------------------
+Running Scenario 3: Tampering, 1 bit CT flipped (Expects ERR_AUTH 0xE1)
+----------------------------------------------------------------------
+  Transmitting Input Frame (17B): a2 00 00 00 03 65 16 84 22 e2 15 83 ad 5a 9c 7e 86 
+  Receiving 17-Byte Response from DUT...
+  Expected Output (17B)         : e1 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 
+  Actual Output   (17B)         : e1 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 
+  >> [PASS] Scenario 3: Tampering, 1 bit CT flipped (Expects ERR_AUTH 0xE1)
+----------------------------------------------------------------------
+Running Scenario 4: Replay, old nonce (Expects ERR_REPLAY 0xE2)
+----------------------------------------------------------------------
+  Transmitting Input Frame (17B): a2 00 00 00 01 6c 82 58 90 9a e3 f3 b6 35 aa b8 1c 
+  Receiving 17-Byte Response from DUT...
+  Expected Output (17B)         : e2 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 
+  Actual Output   (17B)         : e2 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 
+  >> [PASS] Scenario 4: Replay, old nonce (Expects ERR_REPLAY 0xE2)
+----------------------------------------------------------------------
+Running Scenario 5: Unknown Header 0xFF (Expects ERR_HDR 0xE3)
+----------------------------------------------------------------------
+  >> [PASS] Scenario 5: Unknown Header 0xFF -> ERR_HDR (0xE3)
+----------------------------------------------------------------------
+Running Scenario 6: Inter-Byte Timeout Recovery (Partial Frame Drop)
+----------------------------------------------------------------------
+  >> [PASS] Scenario 6: Partial frame dropped & recovered cleanly
+----------------------------------------------------------------------
+Running Scenario 7: Active-Low Reset (rst_n) & Nonce Reset Check
+----------------------------------------------------------------------
+  >> [PASS] Scenario 7: Active-Low Reset cleared state & replay nonce
+
+======================================================================
+   VERIFICATION SUMMARY
+======================================================================
+   Total Scenarios Tested : 7
+   Passed                 : 7
+   Failed                 : 0
+----------------------------------------------------------------------
+   RESULT: >>> ALL 7 TEST SCENARIOS PASSED SUCCESSFULLY! <<<
+======================================================================
+
+tb/tb_secure_uart.sv:313: $finish called at 21395150000 (1ps)
+
+>> Simulation PASSED 100%! Waveform generated at tb/wave.vcd
+>> To view waveforms, run: gtkwave tb/wave.vcd tb/view.gtkw
+
+======================================================================
+   AUTOMATION SUITE COMPLETED
+======================================================================
+
