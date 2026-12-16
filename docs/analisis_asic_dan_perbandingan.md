@@ -63,5 +63,5 @@ Tabel ringkasan untuk membandingkan hasil eksekusi `./run.sh` / Google Colab pad
 | **Total Die Area ($\mu\text{m}^2$)** | `101649.3` | `...` | Skalabilitas geometri 130 nm vs 180 nm |
 | **Setup WNS / $F_{\max}$ (MHz)** | `2.637 ns` / `57.59 MHz` | `... ns` / `... MHz` | Kecepatan switching standard cell |
 | **Total Power (mW)** | `3.2996 mW` | `... mW` | Pengaruh tegangan & kapasitansi gerbang |
-| **Signoff (Magic DRC / KLayout DRC / LVS)** | `0 / 0 / Clean` | `0 / 0 / Clean` | Validasi portabilitas lintas PDK |
+| **Signoff (Magic DRC / KLayout DRC / LVS)** | `0 / 0 / Clean` | `belum dijalankan` | Validasi portabilitas lintas PDK |
 | **Lokasi Artefak GDSII** | `librelane/results/sky130A/gds/` | `librelane/results/gf180mcuD/gds/` | Dihasilkan otomatis oleh `./run.sh` |
