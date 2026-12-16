@@ -12,7 +12,7 @@ Setiap anggota tim memiliki wilayah kerja repositori dan tanggung jawab spesifik
 
 | Anggota Tim | Peran | Wilayah Kerja (*Directory Scope*) | Tanggung Jawab Utama |
 |---|---|---|---|
-| **Alwi** | RTL & Architecture Lead | `src/`, `docs/` (diagram) | Desain RTL SystemVerilog synthesizable dan portable, bebas latch dan tanpa primitif vendor (`present80_engine.sv`, `uart_rx.sv`, `uart_tx.sv`, `secure_uart_top.sv`). Mengunci spesifikasi I/O top-level dan format paket 17 byte, serta menyusun block diagram, state diagram FSM, dan tabel antarmuka modul. |
+| **Alwi** | RTL & Architecture Lead | `src/`, `docs/` (diagram) | Desain RTL SystemVerilog synthesizable dan portable, bebas latch dan tanpa primitif vendor (`present80_engine.sv`, `uart_rx.sv`, `uart_tx.sv`, `secure_uart_top.sv`). Mengunci spesifikasi I/O top-level dan format paket 17 byte, serta menyusun block diagram, diagram datapath-control, state diagram FSM, dan tabel antarmuka serta parameter modul. |
 | **Aldi** | Verification & FPGA Integration Lead | `tb/`, `fpga/`, `README.md`, `.gitignore` | Python Golden Model, vektor uji, SystemVerilog self-checking testbench (7 skenario termasuk *full FSM coverage*), skrip otomasi simulasi (W11), serta wrapper hardware FPGA, multi-board pin constraints, dan skrip pengujian UART real-time (W12). |
 | **Bagas** | ASIC Physical Design & Signoff Lead | `librelane/`, `docs/analisis_asic_dan_perbandingan.md` | Konfigurasi & otomasi aliran RTL-to-GDSII LibreLane (`sky130A` & `gf180mcuD`), IO pin placement, signoff DRC/LVS, serta analisis & perbandingan FPGA vs ASIC untuk Bab VI (W13). |
 
@@ -49,6 +49,22 @@ Security Controller dirancang sebagai FSM berbasis enum dengan 7 state, dengan p
 
 Seluruh logika sekuensial memakai `always_ff` dan kombinasional memakai `always_comb`, tanpa latch dan tanpa primitif vendor.
 
+### Diagram Arsitektur
+
+**1. Alur pemrosesan paket**
+
+![Alur pemrosesan paket](docs/block_diagram_secure_uart.png)
+
+**2. Partisi datapath dan control path**
+
+![Diagram datapath dan control path](docs/diagram_datapath_control.png)
+
+**3. FSM 7-state**
+
+![Diagram keadaan FSM](docs/fsm_secure_uart.png)
+
+Versi vektor (SVG, bisa diedit di draw.io atau Inkscape): `docs/block_diagram_secure_uart.svg`, `docs/diagram_datapath_control.svg`, `docs/fsm_secure_uart.svg`.
+
 ### Karakteristik Kriptografi PRESENT-80 (ISO/IEC 29192-2):
 - **Ukuran Blok Data:** 64 bit
 - **Ukuran Kunci:** 80 bit (Default Key: `0x0123456789ABCDEF0123`)
@@ -57,6 +73,7 @@ Seluruh logika sekuensial memakai `always_ff` dan kombinasional memakai `always_
   `S = [0xC, 0x5, 0x6, 0xB, 0x9, 0x0, 0xA, 0xD, 0x3, 0xE, 0xF, 0x8, 0x4, 0x7, 0x1, 0x2]`
 - **Lapisan Permutasi (pLayer):** $P(i) = (i // 4) + 16 \times (i \pmod 4)$.
 - **Implementasi Engine (`present80_engine`):** Iteratif, satu ronde per clock, dengan FSM internal 3 state (`E_IDLE`, `E_ROUND`, `E_FINAL`). Latensi dari `start` sampai `done` adalah 33 clock (31 ronde plus XOR kunci akhir). `start` diabaikan saat `busy`, dan `block_out` tetap valid setelah pulsa `done`.
+- **Anti-replay:** bukan fungsi mode CTR maupun CBC-MAC, melainkan register `last_nonce` di sisi penerima. Paket `0xA2` diterima hanya jika tag sah dan $Nonce > last\_nonce$.
 
 ---
 
@@ -93,6 +110,8 @@ Tag adalah 32 bit teratas dari E(block2), dengan CTR block = {nonce, 32'h1} dan 
 | `BAUD` | `int` | `115_200` | Kecepatan baud UART |
 | `KEY` | `logic [79:0]` | `80'h0123_4567_89AB_CDEF_0123` | Kunci simetris PRESENT-80 (kunci demo) |
 
+![Tabel parameter modul](docs/tabel_parameter_modul.png)
+
 ### Port I/O
 | Nama Port | Arah | Lebar | Deskripsi |
 |---|---|---|---|
@@ -106,6 +125,8 @@ Tag adalah 32 bit teratas dari E(block2), dengan CTR block = {nonce, 32'h1} dan 
 | `led_err_hdr` | Output | 1 bit | Aktif tinggi: frame terakhir header tidak dikenal (`0xE3`) |
 | `busy_o` | Output | 1 bit | Aktif tinggi saat memproses atau mengirim frame |
 
+![Tabel antarmuka modul](docs/tabel_antarmuka_modul.png)
+
 ---
 
 ## 5. Struktur Direktori Proyek
@@ -114,8 +135,16 @@ Tag adalah 32 bit teratas dari E(block2), dengan CTR block = {nonce, 32'h1} dan 
 tubes-apsisdig/
 ├── .gitignore               # Konfigurasi pengabaian file build, vcd, vvp, dan temporary
 ├── README.md                # Dokumentasi arsitektur, peran tim, dan panduan simulasi
-├── docs/                    # [Alwi & Bagas] Diagram arsitektur RTL & template analisis ASIC Bab VI
+├── docs/                    # [Alwi & Bagas] Diagram arsitektur RTL, bab laporan, & analisis ASIC Bab VI
+│   ├── ai_use_statement.md
 │   ├── analisis_asic_dan_perbandingan.md
+│   ├── bab2_landasan_teori.md
+│   ├── bab5_implementasi.md
+│   ├── block_diagram_secure_uart.png / .svg
+│   ├── diagram_datapath_control.png / .svg
+│   ├── fsm_secure_uart.png / .svg
+│   ├── tabel_antarmuka_modul.png / .svg
+│   ├── tabel_parameter_modul.png / .svg
 │   └── .gitkeep
 ├── fpga/                    # [Aldi] Implementasi Hardware FPGA & Pengujian Real-Time (W12)
 │   ├── fpga_wrapper.sv      # Top-level FPGA wrapper (2-FF sync, 10 ms debounce, 400 ms LED stretch, 1 Hz heartbeat)
@@ -191,7 +220,7 @@ verilator --lint-only -Wall -Wno-DECLFILENAME --top-module secure_uart_top src/*
 verilator --binary --timing --trace -Wno-fatal -Wno-lint --top-module tb_secure_uart -Mdir tb/obj src/*.sv tb/tb_secure_uart.sv
 ./tb/obj/Vtb_secure_uart
 ```
-Hasil yang benar: `ALL 4 TEST SCENARIOS PASSED SUCCESSFULLY!`.
+Hasil yang benar: `ALL 7 TEST SCENARIOS PASSED SUCCESSFULLY!`.
 
 ### 3. Menjalankan Otomasi Simulasi di Windows (PowerShell)
 ```powershell
@@ -221,6 +250,7 @@ Seluruh berkas integrasi hardware FPGA untuk demo Minggu 12 tersedia di direktor
   python fpga/host_uart_test.py --port COM3 --baud 115200
   python fpga/host_uart_test.py --self-test
   ```
+- **Hasil kompilasi (Quartus Prime 25.1std, DE10-Lite):** 1.291 dari 49.760 LE (3%), 946 register, 0 memory bits, 0 multiplier. Fmax 98,32 MHz (model Slow 1200mV 85C), setup slack +10,535 ns, hold slack +0,305 ns.
 
 ---
 
@@ -236,3 +266,4 @@ Aliran physical design ASIC menggunakan RTL yang **sama persis** dari `src/*.sv`
   chmod +x run.sh
   ./run.sh
   ```
+- **Hasil sky130A (signoff):** 5.711 sel standar akhir (termasuk 1.299 tap cell dan 1.292 buffer timing), 772 flip-flop, die 313,5 × 324,2 µm, setup slack terburuk +2,637 ns (periode 20 ns), daya sekitar 3,3 mW. DRC Magic dan KLayout 0, LVS 0 error, antenna 0. Run gf180mcuD belum dijalankan.
