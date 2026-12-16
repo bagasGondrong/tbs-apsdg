@@ -6,19 +6,22 @@ on:
 jobs:
   asic-flow:
     runs-on: ubuntu-latest
-    container:
-      image: ghcr.io/librelane/librelane:latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Run LibreLane RTL-to-GDSII
+      - name: Run LibreLane via project script
         run: |
-          librelane librelane/config.json
+          ls -la librelane/
+          cat librelane/run_librelane.sh
+          chmod +x librelane/run_librelane.sh
+          bash librelane/run_librelane.sh
 
       - name: Upload ASIC Logs and GDSII
         uses: actions/upload-artifact@v4
         if: always()
         with:
           name: librelane-sky130A-results
-          path: librelane/runs/
+          path: |
+            librelane/runs/
+            runs/
