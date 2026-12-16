@@ -26,6 +26,7 @@ __pycache__/
 *.qsf
 !fpga/*.qsf
 *.qpf
+*.qws
 output_files/
 librelane/runs/
 *.sof

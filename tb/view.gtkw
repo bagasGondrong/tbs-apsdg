@@ -1,15 +1,23 @@
 [*]
-[*] GTKWave Analyzer v3.3.100 (w)1999-2019 BSI
+[*] GTKWave Analyzer v3.3.127 (w)1999-2026 BSI
+[*] Tue Dec 15 13:57:12 2026
 [*]
-[dumpfile] "tb/wave.vcd"
-[savefile] "tb/view.gtkw"
+[dumpfile] "E:\tubes apsisdig\tb\wave.vcd"
+[dumpfile_mtime] "Tue Dec 15 13:06:04 2026"
+[dumpfile_size] 58969277
+[savefile] "E:\tubes apsisdig\tb\view.gtkw"
 [timestart] 0
-[size] 1920 1080
-[pos] -1 -1
-*-admin
+[size] 1920 1020
+[pos] 118 -148
+*-31.496897 9060000000 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1
+[treeopen] tb_secure_uart.
+[sst_width] 280
+[signals_width] 200
+[sst_expanded] 1
+[sst_vpaned_height] 302
+@28
 tb_secure_uart.clk
 tb_secure_uart.rst_n
-@28
 tb_secure_uart.rx
 tb_secure_uart.tx
 tb_secure_uart.dut_busy
